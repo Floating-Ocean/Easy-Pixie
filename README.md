@@ -28,9 +28,11 @@
 
 ### 字体
 
-OPPOSans 1.0
+[Na1coSans](https://github.com/Floating-Ocean/na1co-sans)（SIL OFL 1.1）
 
-思源黑体
+`L`、`R`、`M`、`B`、`H` 分别对应 Light、Regular、Medium、Bold、Black。
+
+从 Git 仓库构建前请运行 `git submodule update --init`。发布包已包含这五个字重和字体许可。
 
 ### 渐变色
 

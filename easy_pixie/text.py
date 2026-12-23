@@ -11,6 +11,7 @@ import pixie
 from .color import decode_color_object
 
 _MAX_WIDTH = 1024
+_WEIGHTS = {"L": "Light", "R": "Regular", "M": "Medium", "B": "Bold", "H": "Black"}
 
 # 字体缓存：路径 -> pixie.Typeface
 _FONT_CACHE: dict[str, pixie.Typeface] = {}
@@ -65,7 +66,7 @@ class StyledString:
             - line_multiplier: 行距倍数 (默认: 1.0)
             - padding_bottom: 底部间距 (默认: 0)
             - max_width: 最大宽度 (默认: -1, 指代 _MAX_WIDTH = 1024)
-            - custom_font_path: 自定义字体路径, 留空则使用 OPPOSans (默认: None)
+            - custom_font_path: 自定义字体路径, 留空则使用 Na1coSans (默认: None)
         """
         self.content = content
 
@@ -80,8 +81,9 @@ class StyledString:
         font_path = config["custom_font_path"] or os.path.join(
             os.path.dirname(__file__),
             "data",
-            "font",
-            f'OPPOSans-{font_weight}.ttf'
+            "na1co-sans",
+            "ttf",
+            f'Na1coSans-{_WEIGHTS[font_weight]}.ttf'
         )
 
         self._init_font(font_path, font_size, font_color)
