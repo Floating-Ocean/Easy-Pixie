@@ -3,6 +3,7 @@
 """
 
 import unittest
+from pathlib import Path
 
 import pixie
 
@@ -15,6 +16,25 @@ class Test(unittest.TestCase):
     """
     测试一些基础功能
     """
+    def test_default_fonts(self):
+        """五个字重均可绘制中英文和数字，自定义路径优先"""
+        styles = ("Light", "Regular", "Medium", "Bold", "Black")
+        for weight, style in zip("LRMBH", styles):
+            with self.subTest(weight=weight):
+                value = StyledString("李华 ABC 123", weight, 24)
+                face = value.font.typeface
+                path = Path(face.file_path)
+                self.assertEqual(path.name, f"Na1coSans-{style}.ttf")
+                self.assertTrue(all(face.has_glyph(ord(c)) for c in value.content))
+                self.assertTrue((path.parents[1] / "OFL.txt").is_file())
+                custom = StyledString("李华", "M", 24, custom_font_path=str(path))
+                self.assertEqual(custom.font.typeface.ref, face.ref)
+
+    def test_missing_custom_font(self):
+        """显式指定的字体不存在时不替换成默认字体"""
+        with self.assertRaises((OSError, pixie.PixieError)):
+            StyledString("ABC", "M", 24, custom_font_path="missing-font.ttf")
+
     def test_font(self):
         """
         测试字体
