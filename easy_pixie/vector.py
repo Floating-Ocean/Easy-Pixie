@@ -2,11 +2,21 @@
 
 from dataclasses import dataclass
 from math import cos, radians, sin
+from typing import ClassVar
 
 import pixie
 
 from .brush import Painter
 from .view import Box, View
+from .xml_values import boolean
+
+
+def _coordinate(value):
+    return value if value.endswith("%") else float(value)
+
+
+def _floats(value):
+    return tuple(map(float, value.split()))
 
 
 def _length(value, span):
@@ -16,6 +26,12 @@ def _length(value, span):
 @dataclass
 class Rect:  # pylint: disable=too-many-instance-attributes
     """缺省宽高取画布尺寸，可按比例填充"""
+    xml_attributes: ClassVar = {
+        "x": _coordinate, "y": _coordinate, "center_x": _coordinate,
+        "width": _coordinate, "height": _coordinate, "radius": float,
+        "fraction": float, "base": float, "vertical": boolean,
+    }
+
     color: str
     x: float | str = 0
     y: float | str = 0
@@ -49,6 +65,8 @@ class Rect:  # pylint: disable=too-many-instance-attributes
 @dataclass
 class Circle:
     """以圆心和半径定义的圆"""
+    xml_attributes: ClassVar = {"x": float, "y": float, "radius": float}
+
     x: float
     y: float
     radius: float
@@ -62,6 +80,8 @@ class Circle:
 @dataclass
 class Path:
     """使用 SVG 路径数据，传入线宽时改为描边"""
+    xml_attributes: ClassVar = {"stroke_width": float}
+
     d: str
     color: str
     stroke_width: float = 0
@@ -74,6 +94,11 @@ class Path:
 @dataclass
 class Rays:
     """在圆周上等角间隔绘制线段，角度单位为度"""
+    xml_attributes: ClassVar = {
+        "center": _floats, "radii": _floats, "start": float, "step": float,
+        "count": int, "stroke_width": float,
+    }
+
     center: tuple
     radii: tuple
     color: str
@@ -93,6 +118,10 @@ class Rays:
 
 class Shape(View):
     """组合图元，可通过 viewBox 指定设计尺寸再缩放到布局尺寸"""
+
+    accepts_children = True
+    xml_child_type = (Rect, Circle, Path, Rays)
+    xml_attributes: ClassVar = {"view_box": lambda value: tuple(map(int, value.split()))}
 
     def __init__(self, *primitives, view_box=None, **style):
         super().__init__(**style)

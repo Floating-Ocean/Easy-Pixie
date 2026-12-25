@@ -27,6 +27,16 @@ def _get_font(font_path: str) -> pixie.Font:
     return _FONT_CACHE[font_path].new_font()
 
 
+def _new_font(weight, size, path=None, color=(0, 0, 0, 255)):
+    """仅缓存字形。每次测量使用独立的字号和颜色。"""
+    path = path or os.path.join(os.path.dirname(__file__), "data", "na1co-sans", "ttf",
+                                f"Na1coSans-{_WEIGHTS[weight]}.ttf")
+    font = _get_font(path)
+    font.size = size
+    font.paint.color = decode_color_object(color)
+    return font
+
+
 def clear_font_cache(font_path: str | None = None):
     """
     清除字体缓存。
@@ -68,32 +78,20 @@ class StyledString:
             - max_width: 最大宽度 (默认: -1, 指代 _MAX_WIDTH = 1024)
             - custom_font_path: 自定义字体路径, 留空则使用 Na1coSans (默认: None)
         """
-        self.content = content
-
         config = {**self._DEFAULTS, **kwargs}
-
         self.line_multiplier = config["line_multiplier"]
         self.padding_bottom = config["padding_bottom"]
         self.max_width = config["max_width"]
+        if self.max_width == -1:
+            self.max_width = _MAX_WIDTH
+        self.font = _new_font(font_weight, font_size, config["custom_font_path"],
+                              config["font_color"])
+        self.content = content
+        self._layout(**kwargs)
 
-        font_color = decode_color_object(config["font_color"])
-
-        font_path = config["custom_font_path"] or os.path.join(
-            os.path.dirname(__file__),
-            "data",
-            "na1co-sans",
-            "ttf",
-            f'Na1coSans-{_WEIGHTS[font_weight]}.ttf'
-        )
-
-        self._init_font(font_path, font_size, font_color)
+    def _layout(self, **_style):
+        """保留直接绘制接口的断行规则，子类可独立计算文字布局。"""
         self.height = draw_text(None, self, 0, 0, draw=False)
-
-    def _init_font(self, font_path: str, font_size: int, font_color: pixie.Color):
-        """初始化字体对象"""
-        self.set_font(font_path)
-        self.font.size = font_size
-        self.font.paint.color = font_color
 
     def __repr__(self) -> str:
         """调试用字符串表示"""

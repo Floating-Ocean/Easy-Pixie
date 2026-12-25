@@ -61,6 +61,21 @@ class TestText(unittest.TestCase):
         self.assertTrue(rows[-1].endswith(" 42%"))
         self.assertIn("…", rows[-1])
 
+    def test_suffix_at_rounding_boundary(self):
+        """前缀与后缀分别取整会在部分宽度少算一个像素。"""
+        fonts = FontFamily()
+        suffix = " · 20"
+        item = ("ABCDEFGHIJKLMNOPQRSTUVWXYZAB", suffix)
+        for width in (454, 455, 456, 639, 716, 774):
+            with self.subTest(width=width):
+                rows = fonts.wrap_items([item], width, 36, "B")
+                self.assertEqual(len(rows), 1)
+                value = rows[0]
+                self.assertTrue(value.endswith(suffix), value)
+                self.assertLessEqual(fonts.layout(value, "B", 36).width, width)
+        minimum = fonts.layout(suffix, "B", 36).width
+        self.assertEqual(fonts.wrap_items([item], minimum, 36, "B"), [suffix])
+
     def test_fractional_label_limit(self):
         """相对宽度按可用空间计算"""
         xml = '<Text lineHeight="em" maxLines="1" size="24" maxWidth="25%">abcdefghijklmno</Text>'

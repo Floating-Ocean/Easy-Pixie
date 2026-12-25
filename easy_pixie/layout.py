@@ -3,17 +3,12 @@
 from abc import ABC
 from itertools import accumulate
 from math import floor
+from typing import ClassVar
 
 from .view import Box, View
+from .xml_values import boolean
 
-__all__ = ["Row", "Column", "Stack", "Grid", "Flow", "balanced_column_counts"]
-
-
-def _group(width, height, positions, baseline=None):
-    def draw(image, x, y):
-        for box, left, top in positions:
-            box.draw(image, x + left, y + top)
-    return Box(width, height, draw, baseline)
+__all__ = ["ViewGroup", "Row", "Column", "Stack", "Grid", "Flow", "balanced_column_counts"]
 
 
 def _shares(total, weights, rounding=round):
@@ -27,14 +22,20 @@ def _shares(total, weights, rounding=round):
         previous = edge
 
 
-class _Group(View, ABC):
+class ViewGroup(View, ABC):
+    """子类在 content 中测量 children，返回排好位置的 Box。"""
+
+    accepts_children = True
+    xml_child_type = View
+    xml_attributes: ClassVar = {"gap": int}
+
     def __init__(self, *children, gap=0, **style):
         super().__init__(**style)
         self.children = children
         self.gap = gap
 
 
-class _Linear(_Group):
+class _Linear(ViewGroup):
     vertical = False
     align_baseline = False
     min_gap = None
@@ -92,8 +93,8 @@ class _Linear(_Group):
                 positions.append((box, round(offset), side + box.baseline_shift(baseline)))
             offset += lengths[i] + gap
         if self.vertical:
-            return _group(size, length, positions)
-        return _group(length, size, positions, baseline)
+            return Box.group(size, length, positions)
+        return Box.group(length, size, positions, baseline)
 
     def _spacing(self, lengths, main):
         gaps = max(0, len(lengths) - 1)
@@ -112,6 +113,7 @@ class _Linear(_Group):
 class Row(_Linear):
     """横排，weight 按比例分配剩余宽度，verticalAlign="baseline" 对齐首行基线"""
 
+    xml_attributes: ClassVar = {"equal": boolean}
 
     def __init__(self, *children, equal=False, min_gap=None, **style):
         self.min_gap = None if min_gap is None else int(min_gap)
@@ -137,21 +139,23 @@ class Column(_Linear):
     vertical = True
 
 
-class Stack(_Group):
+class Stack(ViewGroup):
     """按声明顺序叠放，后声明的组件在上层"""
 
     def content(self, horizontal, vertical):
         boxes = [v.measure(horizontal.limit, vertical.size) for v in self.children]
         width = max((b.width for b in boxes), default=0)
         height = max((b.height for b in boxes), default=0)
-        return _group(width, height, [
+        return Box.group(width, height, [
             (b, round((width-b.width)*horizontal.factor), round((height-b.height)*vertical.factor))
             for b in boxes
         ])
 
 
-class Grid(_Group):
+class Grid(ViewGroup):
     """等宽网格，按行高最大的单元格决定行高"""
+
+    xml_attributes: ClassVar = {"columns": int}
 
     def __init__(self, *children, columns=2, **style):
         super().__init__(*children, **style)
@@ -159,12 +163,15 @@ class Grid(_Group):
             raise ValueError("columns 至少为 1")
         self.columns = columns
 
-    def content(self, horizontal, vertical):
-        width = horizontal.limit
+    def _column_widths(self, width, inset=0):
         gaps = self.gap * (self.columns-1)
         if width is None:
-            width = max((v.outer_width for v in self.children), default=0)*self.columns + gaps
-        widths = list(_shares(max(0, width-gaps), [1]*self.columns))
+            cell = max((v.outer_width for v in self.children), default=0) + 2*inset
+            width = cell*self.columns + gaps
+        return width, list(_shares(max(0, width-gaps), [1]*self.columns))
+
+    def content(self, horizontal, vertical):
+        width, widths = self._column_widths(horizontal.limit)
         positions = []
         y = 0
         for start in range(0, len(self.children), self.columns):
@@ -175,10 +182,10 @@ class Grid(_Group):
                 x += w + self.gap
                 height = max(height, box.height)
             y += height + self.gap
-        return _group(width, max(0, y-self.gap), positions)
+        return Box.group(width, max(0, y-self.gap), positions)
 
 
-class Flow(_Group):
+class Flow(ViewGroup):
     """按可用宽度自动换行，每行可单独居中或右对齐"""
 
     def content(self, horizontal, vertical):
@@ -204,7 +211,7 @@ class Flow(_Group):
                 positions.append((box, x, y + round((height-box.height)*vertical.factor)))
                 x += box.width + self.gap
             y += height + self.gap
-        return _group(width, y-self.gap, positions)
+        return Box.group(width, y-self.gap, positions)
 
 
 def balanced_column_counts(heights, gap, columns):

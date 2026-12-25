@@ -32,12 +32,12 @@ view.render().write_file("rank.png")
 等价的 Python 写法如下。
 
 ```python
-from easy_pixie import Row, StyledString, Text
+from easy_pixie import Row, Text
 
 view = Row(
-    Text(StyledString("01", "M", 24), width=56),
-    Text(StyledString("李华 / Li Hua", "M", 24), weight=1, overflow="ellipsis"),
-    Text(StyledString("123", "H", 24)),
+    Text("01", size=24, width=56),
+    Text("李华 / Li Hua", size=24, weight=1, overflow="ellipsis"),
+    Text(123, size=24, font_weight="H"),
     width=480, height=68, padding=(0, 16), gap=12, vertical_align="center",
 )
 ```
@@ -109,7 +109,28 @@ member = views.render("MemberView", {"person": users[0]}, width=480)
 
 自定义图形可用 `Art` 绑定绘图函数，依次接收图像、左上角坐标、宽和高。
 
-多次渲染同一个文件时，可用 `from easy_pixie import template` 和 `views = template("team.xml")` 复用已编译的视图。修改 XML 或导入组件后，调用 `template.cache_clear()` 并重新获取模板。已有的 `views` 保留原来的内容。每次调用 `views.render()` 都可以传入新数据。画布尺寸由根组件或显式的 `width`、`height` 参数决定，数据里的同名字段只在 XML 引用时生效。
+多次渲染同一个文件时，可用 `from easy_pixie import template` 和 `views = template("team.xml")` 复用已编译的视图。`views.resources` 是只读的模板资源。修改 XML 或导入组件后，调用 `template.cache_clear()` 并重新获取模板。已有的 `views` 保留原来的内容。每次调用 `views.render()` 都可以传入新数据。画布尺寸由根组件或显式的 `width`、`height` 参数决定，数据里的同名字段只在 XML 引用时生效。
+
+## 在 XML 中使用自定义组件
+
+继承 `Row`、`Stack` 等容器会保留子项布局和已有的属性转换。下面的行在内容左侧放一条色带，`stripWidth` 由组件声明为整数。
+
+```python
+from easy_pixie import Row, Spacer, inflate
+
+class Ribbon(Row):
+    xml_attributes = {"strip_width": int}
+
+    def __init__(self, *items, strip_width, **style):
+        strip = Spacer(width=strip_width, height="match_parent", background="#146E60")
+        super().__init__(strip, *items, **style)
+
+row = inflate('<Ribbon stripWidth="6" gap="12"><Text>沿海书店</Text></Ribbon>',
+              components={"Ribbon": Ribbon})
+row.render().write_file("ribbon.png")
+```
+
+`components` 只对本次调用生效，也可传给 `views.inflate()` 和 `views.render()`。`xml_attributes` 使用 Python 参数名，子类可添加或覆盖转换函数。XML 字面量在传入最终组件时转换，通过 `@` 绑定的 Python 值保持原类型。自定义容器可以继承 `ViewGroup`，在 `content()` 中测量 `self.children` 并用 `Box.group()` 排列子项。
 
 ## 复用布局和数据源
 

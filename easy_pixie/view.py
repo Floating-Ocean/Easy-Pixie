@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Callable, NamedTuple
+from typing import Callable, ClassVar, NamedTuple
 
 import pixie
 
@@ -12,8 +12,10 @@ from .color import GradientColor, apply_tint
 from .lines import TextBlock, draw_block
 from .shape import GradientDirection, Loc, draw_gradient_rect, draw_mask_rect, draw_rect
 from .text import StyledString
+from .xml_values import boolean, dimension, edges
 
-__all__ = ["View", "Text", "Image", "Spacer", "Divider", "Box", "Art", "square_image"]
+__all__ = ["View", "Text", "Image", "Spacer", "Divider", "Axis", "Box", "Art", "square_image",
+           "measure_text_groups"]
 
 
 class Edges(NamedTuple):
@@ -99,6 +101,17 @@ class Box:
     extra_descent: int = 0
 
     @classmethod
+    def group(cls, width, height, positions, baseline=None):
+        """按 (子盒子, 左边距, 上边距) 组合测量结果，坐标相对内容区原点。"""
+        items = tuple(positions)
+
+        def draw(image, x, y):
+            for box, left, top in items:
+                box.draw(image, x + left, y + top)
+
+        return cls(width, height, draw, baseline)
+
+    @classmethod
     def label(cls, width, height, draw, font, offsets=(0, 0)):
         """定高标签在基线行中额外保留末行下降部"""
         first, last = offsets
@@ -119,18 +132,27 @@ class Box:
 class View(ABC):
     """组件测量时返回含外边距的盒子，子类实现内容测量和绘制"""
 
+    xml_attributes: ClassVar = {
+        "width": dimension, "height": dimension, "min_height": int,
+        "margin": edges, "padding": edges, "weight": float, "radius": int,
+        "x": float, "y": float, "x_fraction": float, "y_fraction": float,
+    }
+
     def __init__(self, **style):
         self.style = Style(**style)
         self.margin = Edges.parse(self.style.margin)
         self.padding = Edges.parse(self.style.padding)
 
-    def measure(self, width=None, height=None, *, fill_x=False, fill_y=False):
-        """父布局提供可用空间，分配权重时可强制填满该轴"""
+    def _horizontal_axis(self, width, fill_x):
+        return _axis("match_parent" if fill_x else self.style.width, width,
+                     (self.padding.left, self.padding.right),
+                     (self.margin.left, self.margin.right),
+                     ("left", "center", "right").index(self.style.align)/2)
+
+    def measure(self, width=None, height=None, *, fill_x=False, fill_y=False, **options):
+        """测量含外边距的盒子。额外参数只传给此轮的 content，不写入组件。"""
         style = self.style
-        horizontal = _axis("match_parent" if fill_x else style.width, width,
-                           (self.padding.left, self.padding.right),
-                           (self.margin.left, self.margin.right),
-                           ("left", "center", "right").index(style.align)/2)
+        horizontal = self._horizontal_axis(width, fill_x)
         vertical = _axis("match_parent" if fill_y else style.height, height,
                          (self.padding.top, self.padding.bottom),
                          (self.margin.top, self.margin.bottom),
@@ -138,7 +160,12 @@ class View(ABC):
         if horizontal.limit == 0 or vertical.limit == 0:
             content = Box(0, 0, lambda *_: None)
         else:
-            content = self.content(horizontal, vertical)
+            content = self.content(horizontal, vertical, **options)
+        return self._place(content, horizontal, vertical)
+
+    def _place(self, content, horizontal, vertical):
+        """统一安放内容和背景，并将基线换算到外盒坐标。"""
+        style = self.style
         width = horizontal.extra + (content.width if horizontal.size is None else horizontal.size)
         descent = content.extra_descent if vertical.size is None else 0
         if vertical.size is None and style.min_height:
@@ -221,6 +248,8 @@ class Spacer(View):
 class Divider(Spacer):
     """水平或竖直分隔线"""
 
+    xml_attributes: ClassVar = {"thickness": int, "vertical": boolean}
+
     def __init__(self, color="#cccccc", thickness=1, vertical=False, **style):
         style.setdefault("width", thickness if vertical else "match_parent")
         style.setdefault("height", "match_parent" if vertical else thickness)
@@ -241,6 +270,8 @@ def square_image(image, size, radius=0, *, crop=True):
 
 class Image(View):
     """等比缩放图片，支持 contain、cover、fill"""
+
+    xml_attributes: ClassVar = {"clip_radius": int}
 
     def __init__(self, source: pixie.Image, fit="contain", clip_radius=0, tint=None, **style):
         self.clip_radius = clip_radius
@@ -287,13 +318,29 @@ class Art(View):
         return Box(width, height, lambda img, x, y: self.callback(img, x, y, width, height))
 
 
-_grid_sizes = ContextVar("grid_sizes", default=None)
+_text_sizes = ContextVar("text_sizes", default=None)
+
+
+def measure_text_groups(measure):
+    """测量一组子树。仅当其中有 size_group 时，按各组的最小字号再测量一次。"""
+    sizes = {}
+    token = _text_sizes.set(sizes)
+    try:
+        result = measure()
+        return measure() if sizes else result
+    finally:
+        _text_sizes.reset(token)
 
 
 class Text(View):
     """纯文本、条目或 StyledString 共用断行、字形测量和绘制"""
 
-    def __init__(self, text, *, size=24, font_weight="M", **style):
+    uses_font_family = True
+    xml_attributes: ClassVar = {
+        "size": int, "auto_size": boolean, "line_multiplier": float, "padding_bottom": int,
+    }
+
+    def __init__(self, text="", *, size=24, font_weight="M", **style):
         family = style.pop("font_family", None) or FontFamily()
         path = style.pop("custom_font_path", None)
         if isinstance(text, StyledString):
@@ -347,7 +394,7 @@ class Text(View):
         width = self._limit(horizontal.limit)
         if width is not None and width <= 0:
             return Box(0, 0, lambda *_: None)
-        sizes = _grid_sizes.get() if self.size_group else None
+        sizes = _text_sizes.get() if self.size_group else None
         size = self.size
         if sizes is not None:
             size = max(self.minimum, min(size, sizes.get(self.size_group, size)))

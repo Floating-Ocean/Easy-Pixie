@@ -1,15 +1,23 @@
 """等高网格与连续分栏"""
 
+from abc import ABC
+from math import isfinite
+from typing import ClassVar
+
 import pixie
 
+from .brush import parse_color
 from .color import GradientColor
-from .layout import Column, Row, _group, _shares, balanced_column_counts
+from .layout import Grid, Row, ViewGroup, balanced_column_counts
 from .shape import GradientDirection, Loc, draw_gradient_rect, draw_mask_rect, draw_rect
-from .view import Box, _grid_sizes, parse_color
+from .view import Box, measure_text_groups
+from .xml_values import boolean, words
 
 
-class _FixedColumns(Column):
+class _FixedColumns(ViewGroup, ABC):
     """列间距只计入相邻列的起点距离，末列之后不留间距"""
+
+    xml_attributes: ClassVar = {"columns": int}
 
     def __init__(self, *children, columns, column_width, column_gap=0, **style):
         if columns < 1:
@@ -27,8 +35,6 @@ class _FixedColumns(Column):
 
 class BalancedColumns(_FixedColumns):
     """连续的窄块按高度均衡分栏，宽块独占一行"""
-
-    accepts_children = True
 
     def content(self, horizontal, vertical):
         pending, positions = [], []
@@ -54,20 +60,15 @@ class BalancedColumns(_FixedColumns):
                 y += box.height + self.gap
             else:
                 pending.append(box)
-        return _group(self.total, max(0, flush(y)-self.gap), positions)
+        return Box.group(self.total, max(0, flush(y)-self.gap), positions)
 
 
-class UniformGrid(Column):
+class UniformGrid(Grid):
     """单元格等高等宽，同组文本共享最小适配字号"""
-
-    accepts_children = True
 
     def __init__(self, *children, columns, inset=0, fill=None, **style):
         self.cell_height = int(style.pop("cell_height", 0))
-        super().__init__(*children, **style)
-        if columns < 1:
-            raise ValueError("columns 至少为 1")
-        self.columns = columns
+        super().__init__(*children, columns=columns, **style)
         self.inset = int(inset)
         self.fill = parse_color(fill)
 
@@ -77,24 +78,12 @@ class UniformGrid(Column):
         def measure():
             return [v.measure(inner[i % self.columns]) for i, v in enumerate(self.children)]
 
-        # 首次测量收集各组的最小字号，嵌套的网格各自维护一份
-        sizes = {}
-        token = _grid_sizes.set(sizes)
-        try:
-            boxes = measure()
-            return measure() if sizes else boxes
-        finally:
-            _grid_sizes.reset(token)
+        return measure_text_groups(measure)
 
     def content(self, horizontal, vertical):
         if not self.children:
-            return _group(0, 0, [])
-        total = horizontal.limit
-        if total is None:
-            width = max(v.outer_width for v in self.children) + 2*self.inset
-            total = (width+self.gap)*self.columns-self.gap
-        space = max(0, total-self.gap*(self.columns-1))
-        widths = list(_shares(space, [1]*self.columns))
+            return Box.group(0, 0, [])
+        total, widths = self._column_widths(horizontal.limit, self.inset)
         boxes = self._cells(widths)
         height = max(self.cell_height, max(b.height for b in boxes))
         rows = (len(boxes)+self.columns-1)//self.columns
@@ -118,22 +107,50 @@ class UniformGrid(Column):
 class ProgressRow(Row):
     """按前缀、名称、条尾数值排列。可从左侧依次省略前缀和名称"""
 
-    accepts_children = True
+    xml_attributes: ClassVar = {"fraction": float, "colors": words, "dashed": boolean}
 
     def __init__(self, *children, fraction, colors, dashed=False, **style):
         super().__init__(*children, **style)
         if not 1 <= len(children) <= 3:
             raise ValueError("ProgressRow 需要 1 至 3 个子组件，最后一个为条尾数值")
-        self.fraction = fraction
+        if not isfinite(fraction):
+            raise ValueError("fraction 必须是有限值")
+        self.fraction = min(1, max(0, fraction))
         self.colors = [parse_color(color) for color in colors]
+        if len(self.colors) == 1:
+            self.colors *= 2
+        if len(self.colors) not in (2, 3):
+            raise ValueError("ProgressRow 需要 1 至 3 个颜色")
         self.key = tuple((c.r, c.g, c.b, c.a) for c in self.colors)
         self.dashed = dashed
+
+    def measure_tail(self, width):
+        """预先测量数值，报告扣除行内外边距和数值之后的可用宽度。"""
+        inner = self._horizontal_axis(width, True).limit
+        tail = self.children[-1].measure(inner)
+        return tail, max(0, inner-tail.width)
+
+    def content(self, horizontal, vertical, *, tail=None, track=None, tail_gap=0):
+        if track is None:
+            return super().content(horizontal, vertical)
+        end = max(0, horizontal.limit-tail.width)
+        space = max(0, end-tail_gap)
+        positions = []
+        dx = 0
+        for index, label in enumerate(self.children[:-1]):
+            gap = self.gap if index < len(self.children)-2 else 0
+            box = label.measure(max(0, space-dx-gap))
+            positions.append((box, dx, 0))
+            dx += box.width + gap
+        positions.append((tail, min(end, max(track.width, dx)+tail_gap), 0))
+        # 虚线放在标签下方，实心渐变覆盖标签底部。
+        positions.insert(0 if self.dashed else len(positions), (track, 0, 0))
+        height = max(box.height for box, _, _ in positions)
+        return Box.group(horizontal.limit, height, positions)
 
 
 class ProgressGrid(_FixedColumns):
     """纵向分栏的条形图，共享数值列预留宽度与缩放比例"""
-
-    accepts_children = True
 
     def __init__(self, *children, **style):
         if any(not isinstance(row, ProgressRow) for row in children):
@@ -142,69 +159,56 @@ class ProgressGrid(_FixedColumns):
         self.bar_top = int(style.pop("bar_top"))
         self.range = (int(style.pop("bar_min")), int(style.pop("bar_max")))
         self.dashes = (int(style.pop("dash_length")), int(style.pop("dash_gap")))
+        if self.bar_height <= 0 or not 0 <= self.range[0] <= self.range[1] or not self.range[1]:
+            raise ValueError("进度条的高度和最大宽度须为正，最小宽度应在有效范围内")
+        if self.dashes[0] <= 0 or self.dashes[1] < 0:
+            raise ValueError("虚线长度须为正，间距不能为负")
         super().__init__(*children, **style)
 
-    def _layout(self, row, tail, scale):
-        low, high = self.range
-        length = (low+(high-low)*row.fraction)*scale
-        texts = []
-        end = max(0, self.span-tail.width)
-        limit = max(0, end-self.gap)
-        dx = 0
-        if len(row.children) == 3:
-            left = row.children[0].measure(max(0, limit-row.gap))
-            texts.append((left, 0, 0))
-            dx = left.width + row.gap
-        if len(row.children) >= 2:
-            middle = row.children[-2].measure(max(0, limit-dx))
-            texts.append((middle, dx, 0))
-            dx += middle.width
-        texts.append((tail, min(end, max(length, dx)+self.gap), 0))
-        height = max(box.height for box, _, _ in texts)
-        return length, _group(self.span, max(height, self.bar_top+self.bar_height), texts)
+    def _measure_tails(self):
+        measured = [row.measure_tail(self.span) for row in self.children]
+        room = min((space for _, space in measured), default=0)
+        scale = min(1, max(0, room-self.gap)/self.range[1])
+        return [tail for tail, _ in measured], scale
 
     def content(self, horizontal, vertical):
-        tails = [row.children[-1].measure(self.span) for row in self.children]
-        return self._columns(tails)
-
-    def _columns(self, tails):
+        # 只共享比例尺，行内的实际可用空间和标签排布由行自己决定。
+        tails, scale = self._measure_tails()
         depth = max(1, (len(tails)+self.columns-1)//self.columns)
-        available = self.span - self.gap - max((b.width for b in tails), default=0)
-        scale = min(1, max(0, available)/self.range[1])
-        bars, positions = [], []
+        cache, positions = {}, []
         y = height = 0
         for i, (row, tail) in enumerate(zip(self.children, tails)):
             if not i % depth:
                 y = 0
-            x = (i//depth)*self.step
-            length, labels = self._layout(row, tail, scale)
-            positions.append((labels, x, y))
-            bars.append((row, x, y+self.bar_top, length))
-            y += labels.height
+            box = row.measure(self.span, fill_x=True, tail=tail, tail_gap=self.gap,
+                              track=self._bar(row, scale, cache))
+            positions.append((box, (i//depth)*self.step, y))
+            y += box.height
             height = max(height, y)
-        return self._combine(_group(self.total, height, positions), bars)
+        return Box.group(self.total, height, positions)
 
-    def _combine(self, labels, bars):
+    def _bar(self, row, scale, cache):
+        low, high = self.range
+        length = (low+(high-low)*row.fraction)*scale
+        width = int(length)
+
         def draw(image, x, y):
-            cache = {}
-            for row, dx, dy, length in bars:
-                if row.dashed and length >= 1:
-                    self._dashes(image, x+dx, y+dy, length, row.colors[1])
-            labels.draw(image, x, y)
-            for row, dx, dy, length in bars:
-                if row.dashed or length < 1:
-                    continue
-                width = int(length)
-                key = width, row.key
-                if key not in cache:
-                    tile = pixie.Image(width, self.bar_height)
-                    draw_gradient_rect(tile, Loc(0, 0, width, self.bar_height),
-                                       GradientColor(row.colors, [0., .5, 1.], ""),
-                                       GradientDirection.HORIZONTAL, min(width, self.bar_height)/2)
-                    cache[key] = tile
-                image.draw(cache[key], pixie.translate(x+dx, y+dy))
+            if width < 1:
+                return
+            if row.dashed:
+                self._dashes(image, x, y+self.bar_top, length, row.colors[1])
+                return
+            key = width, row.key
+            if key not in cache:
+                tile = pixie.Image(width, self.bar_height)
+                stops = [0., 1.] if len(row.colors) == 2 else [0., .5, 1.]
+                draw_gradient_rect(tile, Loc(0, 0, width, self.bar_height),
+                                   GradientColor(row.colors, stops, ""),
+                                   GradientDirection.HORIZONTAL, min(width, self.bar_height)/2)
+                cache[key] = tile
+            image.draw(cache[key], pixie.translate(x, y+self.bar_top))
 
-        return Box(labels.width, labels.height, draw)
+        return Box(round(length), self.bar_top+self.bar_height, draw)
 
     def _dashes(self, image, x, y, length, color):
         target, gap = self.dashes

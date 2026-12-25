@@ -1,6 +1,7 @@
 """按画布比例定位的折线和多边形"""
 
 from functools import lru_cache
+from typing import ClassVar
 
 import pixie
 
@@ -17,6 +18,8 @@ def _vertices(points):
 
 class Marker(View):
     """图内锚点支持比例和像素偏移，可在锚点放置多边形或向锚点绘制线段"""
+
+    xml_attributes: ClassVar = {"stroke_width": float, "start": float, "fraction": float}
 
     def __init__(self, points="", *, color, **style):
         self.vertices = _vertices(points)
@@ -56,8 +59,6 @@ class Marker(View):
 
 class Layer(Stack):
     """在独立图层内绘制，限定子项绘制范围"""
-
-    accepts_children = True
 
     def content(self, horizontal, vertical):
         items = super().content(horizontal, vertical)

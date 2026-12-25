@@ -58,7 +58,8 @@ def _prefix(font, limit, count, sample):
 
 def fit(font, text, width, *, number=False, middle_ellipsis=False, **options):
     """单行限宽，数字缩小字号，文本可选择省略中间或尾部"""
-    line = Line(text, font)
+    suffix = options.get("suffix", "")
+    line = Line(text + suffix, font)
     if width is None or line.width <= width:
         return line
     if number:
@@ -68,12 +69,12 @@ def fit(font, text, width, *, number=False, middle_ellipsis=False, **options):
             if line.width <= width:
                 return line
         return Line("", font)
-    if font.layout_bounds("…").x > width:
-        return Line("", font)
+    if font.layout_bounds("…" + suffix).x > width:
+        return fit(font, suffix, width) if suffix else Line("", font)
 
     def sample(n):
         left = n // 2 if middle_ellipsis else n
-        return text[:left] + "…" + text[len(text) - n + left:]
+        return text[:left] + "…" + text[len(text) - n + left:] + suffix
 
     return Line(sample(_prefix(font, width, len(text)-1, sample)), font)
 
@@ -135,11 +136,11 @@ def wrap_items(font, items, width, separator=" "):
     pending = ""
     for item in items:
         if isinstance(item, tuple):
-            # 保留后缀，长名称从中间省略
+            # 每轮测量完整候选行，避免分开测量后因字距和取整丢失后缀。
             name, suffix = item
-            available = width - font.layout_bounds(suffix).x
-            item = fit(font, name, available, middle_ellipsis=True).text + suffix
-        piece = fit(font, item, width).text
+            piece = fit(font, name, width, middle_ellipsis=True, suffix=suffix).text
+        else:
+            piece = fit(font, item, width).text
         candidate = separator.join((pending, piece)) if pending else piece
         if pending and font.layout_bounds(candidate).x > width:
             rows.append(pending)
@@ -155,6 +156,10 @@ class TextBlock(StyledString):
     """一次排版得到各行的字形、行高和绘制位置"""
 
     def __init__(self, text, weight, size, **style):
+        super().__init__(content=text, font_weight=weight, font_size=size, **style)
+
+    def _layout(self, **style):
+        text, size = self.content, self.font.size
         budget = style.pop("max_lines", None)
         middle = style.pop("middle_ellipsis", False)
         minimum = style.pop("min_size", None)
@@ -162,7 +167,6 @@ class TextBlock(StyledString):
         spacing = style.pop("line_height", "font")
         guide = style.pop("ink_align", None)
         factor = style.pop("factor", 0)
-        super().__init__("", weight, size, **style)
         if isinstance(text, (list, tuple)):
             items = wrap_items(self.font, text, self.max_width, separator)
             self.lines = tuple(Line(value, self.font) for value in items[:budget])

@@ -1,11 +1,12 @@
 """字体选择和画布上的基础绘图"""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import pixie
 
 from . import lines
-from .text import StyledString
+from .text import _new_font
 from .color import hex_to_color
 
 
@@ -27,7 +28,7 @@ def paint(color):
 class FontFamily:
     """按字重选择文件，缺省使用库内字体"""
 
-    files: dict[str, str] = field(default_factory=dict, hash=False)
+    files: Mapping[str, str] = field(default_factory=dict, hash=False)
 
     def path(self, weight):
         """未配置的字重使用内置字体"""
@@ -35,7 +36,7 @@ class FontFamily:
 
     def brush(self, weight, size):
         """创建独立画笔，允许局部调整字号"""
-        return StyledString("", weight, size, custom_font_path=self.path(weight)).font
+        return _new_font(weight, size, self.path(weight))
 
     def layout(self, text, weight, size):
         """测量单行文本"""

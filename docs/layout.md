@@ -105,6 +105,36 @@ box.draw(canvas, 20, 20)
 canvas.write_file("item.png")
 ```
 
+## 用 Python 定义子项的位置
+
+例如把书目逐行缩进，价格仍然靠右。继续复用上面的 `Item`，只需给每行分配剩余宽度，在父容器内记录位置。
+
+```python
+from easy_pixie import Axis, Box, ViewGroup
+
+class Steps(ViewGroup):
+    def content(self, horizontal: Axis, vertical: Axis) -> Box:
+        positions = []
+        width = top = 0
+        for index, child in enumerate(self.children):
+            left = index * self.gap
+            limit = horizontal.limit
+            remaining = None if limit is None else max(0, limit - left)
+            box = child.measure(remaining, fill_x=True)
+            positions.append((box, left, top))
+            width = max(width, left + box.width)
+            top += box.height + self.gap
+        return Box.group(width, max(0, top - self.gap), positions)
+
+items = [views.inflate("Item", {"product": book}) for book in books]
+steps = Steps(*items, gap=20, padding=28, background="#FFFDF7")
+steps.render(width=480).write_file("steps.png")
+```
+
+`Axis.limit` 是扣除边距后的可用空间，`None` 表示该方向没有上限。`Box.group` 保存子盒和相对坐标，可反复绘制。容器的内外边距、背景和对齐由 `View.measure` 统一处理。需要向这一轮测量传递额外参数时，在子类的 `content` 中声明关键字参数，从父级的 `child.measure(...)` 传入即可。
+
+若子树里的 `Text` 使用 `size_group`，自定义容器可用 `measure_text_groups(测量函数)` 统一适配字号。测量函数不接收参数，返回本轮的子盒。只有出现分组时才会再次调用，嵌套网格分别计算。
+
 ## 一次渲染经过哪些模块
 
 ```mermaid

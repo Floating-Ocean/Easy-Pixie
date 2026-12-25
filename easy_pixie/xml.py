@@ -4,45 +4,45 @@ import re
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
+from types import MappingProxyType
 from xml.etree import ElementTree
 
 from . import blocks, markers
 from .brush import FontFamily, Frame
 from .chart import Bars, Chart
 from .layout import Column, Flow, Grid, Row, Stack
-from .vector import Circle, Path as VectorPath, Rays, Rect, Shape
-from .view import Art, Divider, Image, Spacer, Text
+from .vector import Circle, Rays, Rect, Shape
+from .vector import Path as VectorPath
+from .view import Art, Divider, Image, Spacer, Text, View
 
 __all__ = ["Views", "inflate", "template"]
 
 _VIEWS = {cls.__name__: cls for cls in
-          (Row, Column, Flow, Grid, Stack, Text, Image, Spacer, Divider, Chart, Bars, Art)}
-
-
-_CONTAINERS = (Row, Column, Flow, Grid, Stack, Shape)
-_PRIMITIVES = {"Rect": Rect, "Circle": Circle, "Path": VectorPath, "Rays": Rays}
-_VIEWS.update(_PRIMITIVES, Shape=Shape)
+          (Row, Column, Flow, Grid, Stack, Text, Image, Spacer, Divider, Chart, Bars, Art,
+           Shape, Rect, Circle, VectorPath, Rays)}
 for module in (blocks, markers):
     _VIEWS.update(module.COMPONENTS)
-_PRIMITIVE_TYPES = tuple(_PRIMITIVES.values())
 
 
-def _parse(key, value):
-    if key in ("view_box", "center", "radii"):
-        return tuple(map(int if key == "view_box" else float, value.split()))
-    if value not in ("wrap_content", "match_parent") and key in (
-            "clip_radius", "label_size", "tick_step", "min_height", "width",
-            "height", "size", "gap", "radius", "columns", "thickness", "count"):
-        return int(value)
-    if key in ("padding", "margin"):
-        edges = tuple(map(int, value.split()))
-        return edges[0] if len(edges) == 1 else edges
-    if key in ("base", "weight", "line_multiplier", "stroke_width", "x", "y",
-               "fraction", "step", "start"):
-        return float(value)
-    if key in ("auto_size", "area", "smooth", "vertical", "legend", "equal", "dashed"):
-        return {"true": True, "false": False}[value]
-    return value.split() if key in ("colors", "labels") else value
+class _Literal(str):
+    """组件间可能多次转发参数，交给最终接收方解析，调用方绑定的值保持原样。"""
+
+
+@lru_cache(maxsize=128)
+def _attributes(cls):
+    parsers = {}
+    for base in reversed(cls.__mro__):
+        parsers.update(vars(base).get("xml_attributes", {}))
+    return parsers
+
+
+def _parse(cls, options):
+    parsers = (_attributes(cls) if isinstance(cls, type)
+               else getattr(cls, "xml_attributes", View.xml_attributes))
+    for key, value in options.items():
+        if isinstance(value, _Literal):
+            literal = str(value)
+            options[key] = parsers[key](literal) if key in parsers else literal
 
 
 def _lookup(data, path):
@@ -52,13 +52,13 @@ def _lookup(data, path):
 
 
 def _group(cls, items, options):
-    for item in items:
-        if (cls is Shape) != isinstance(item, _PRIMITIVE_TYPES):
-            raise ValueError("图元只能放在 Shape 内，Shape 内只接受图元")
+    expected = getattr(cls, "xml_child_type", object)
+    if any(not isinstance(item, expected) for item in items):
+        raise ValueError(f"{cls.__name__} 不支持此类子组件")
     return cls(*items, **options)
 
 
-class _Node:
+class _Node:  # pylint: disable=too-many-instance-attributes
     """模板只保存静态属性和引用路径，不保留渲染数据"""
 
     def __init__(self, element):
@@ -70,17 +70,20 @@ class _Node:
         self.condition = ((condition.startswith("!"), condition.lstrip("!@").split("."))
                           if condition else None)
         self.key = attrs.pop("id").split(".") if "id" in attrs else None
-        self.static, self.refs = {}, {}
+        self.literals, self.refs = {}, {}
         if element.text and element.text.strip():
-            self.static["text"] = element.text.strip()
+            self.literals["text"] = _Literal(element.text.strip())
         for name, value in attrs.items():
             key = re.sub(r"([A-Z])", r"_\1", name).lower()
             if value.startswith("@"):
                 self.refs[key] = value[1:].split(".")
-            elif self.tag == "Rect" and key in ("x", "y", "center_x", "width", "height"):
-                self.static[key] = value if value.endswith("%") else float(value)
             else:
-                self.static[key] = _parse(key, value)
+                self.literals[key] = _Literal(value)
+        # 内置组件在加载时校验。单次绑定可替换组件，仍需保留原始参数。
+        self.static = self.literals
+        if self.tag in _VIEWS:
+            self.static = self.literals.copy()
+            _parse(_VIEWS[self.tag], self.static)
 
     def expand(self, data, views):
         """循环变量仅在当前子树可见，先展开循环再判断条件"""
@@ -97,7 +100,10 @@ class _Node:
         for scope in scopes:
             if self.condition:
                 negate, path = self.condition
-                if bool(_lookup(scope, path)) == negate:
+                flag = _lookup(scope, path)
+                if isinstance(flag, _Literal) and flag in ("true", "false"):
+                    flag = flag == "true"
+                if bool(flag) == negate:
                     continue
             if self.tag == "Group":
                 for child in self.children:
@@ -113,24 +119,24 @@ class _Node:
         cls = views.get(self.tag)
         if cls is None:
             raise ValueError(f"未知组件 {self.tag}")
-        options = self.static.copy()
+        options = (self.static if cls is _VIEWS.get(self.tag) else self.literals).copy()
         for key, path in self.refs.items():
             options[key] = _lookup(data, path)
-        if cls in _CONTAINERS or getattr(cls, "accepts_children", False):
-            items = [item for child in self.children for item in child.expand(data, views)]
-            return _group(cls, items, options)
-        if self.children:
+        container = getattr(cls, "accepts_children", False)
+        if self.children and not container:
             raise ValueError(f"{self.tag} 不支持子组件")
         if isinstance(cls, _Node):
             return cls.build(options, views)
-        if cls in (Spacer, Divider) or self.tag in _PRIMITIVES:
-            return cls(**options)
-        if cls in (Text, Chart) and "custom_font_path" not in options:
+        if getattr(cls, "uses_font_family", False) and "custom_font_path" not in options:
             options.setdefault("font_family", views.get(FontFamily))
-        if self.key:
+        if self.key and not container:
             options["text"] = _lookup(data, self.key)
-        if "text" in options or cls is Text:
-            return cls(options.pop("text", ""), **options)
+        _parse(cls, options)
+        if container:
+            items = [item for child in self.children for item in child.expand(data, views)]
+            return _group(cls, items, options)
+        if "text" in options:
+            return cls(options.pop("text"), **options)
         return cls(**options)
 
 
@@ -184,7 +190,7 @@ class Views:
         self.view_names = frozenset(names)
 
     def _load_resources(self, root, directory):
-        self.resources = {}
+        resources = {}
         files = {}
         for resource in root.findall("Resources/*"):
             _require_static(resource)
@@ -193,10 +199,11 @@ class Views:
                 files.update(dict.fromkeys(resource.attrib["weights"].split(), str(path.resolve())))
                 continue
             key = f"{resource.tag.lower()}.{resource.attrib['name']}"
-            if key in self.resources:
+            if key in resources:
                 raise ValueError(f"重复资源 {key}")
-            self.resources[key] = resource.attrib["value"]
-        self.fonts = FontFamily(files)
+            resources[key] = resource.attrib["value"]
+        self.resources = MappingProxyType(resources)
+        self.fonts = FontFamily(MappingProxyType(files))
 
     def _register(self, item, directory):
         name = item.get("name")

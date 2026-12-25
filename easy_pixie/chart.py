@@ -1,12 +1,13 @@
 """共享零基线的非负数值分布图"""
 
 from math import ceil, isfinite
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 import pixie
 
 from .brush import Painter, paint, parse_color
 from .view import Box, Text, View
+from .xml_values import boolean, words
 
 __all__ = ["Chart", "Bars"]
 
@@ -55,6 +56,12 @@ def _area(image, points, color, bottom, curve):
 
 class Chart(View):
     """绘制折线或分组柱状图，所有序列共用同一量程和横轴标签"""
+
+    uses_font_family = True
+    xml_attributes: ClassVar = {
+        "colors": words, "labels": words, "area": boolean, "smooth": boolean,
+        "legend": boolean, "label_size": int, "stroke_width": float, "tick_step": int,
+    }
 
     def __init__(self, series, *, labels=None, kind="line", **options):
         colors = options.pop("colors", ("#81b5ff", "#4de0b4", "#ffbc69", "#c599ff"))
@@ -162,6 +169,8 @@ class Chart(View):
 
 class Bars(View):
     """叠加柱图，数据为每列的数值和覆盖比例"""
+
+    xml_attributes: ClassVar = {"colors": words, "gap": int}
 
     def __init__(self, values, *, colors, gap=0, minimum=0, **style):
         super().__init__(**style)
