@@ -9,11 +9,11 @@ from .view import Box, View
 __all__ = ["Row", "Column", "Stack", "Grid", "Flow", "balanced_column_counts"]
 
 
-def _group(width, height, positions):
+def _group(width, height, positions, baseline=None):
     def draw(image, x, y):
         for box, left, top in positions:
             box.draw(image, x + left, y + top)
-    return Box(width, height, draw)
+    return Box(width, height, draw, baseline)
 
 
 def _shares(total, weights, rounding=round):
@@ -36,6 +36,7 @@ class _Group(View, ABC):
 
 class _Linear(_Group):
     vertical = False
+    align_baseline = False
 
     def __init__(self, *children, justify="start", round_mode="nearest", **style):
         super().__init__(*children, **style)
@@ -65,23 +66,33 @@ class _Linear(_Group):
         return boxes
 
     def content(self, horizontal, vertical):
-        boxes = self._boxes(horizontal, vertical)
+        boxes = self._boxes(horizontal, vertical._replace(size=None)
+                            if self.align_baseline else vertical)
         lengths = [b.height if self.vertical else b.width for b in boxes]
-        sizes = [b.width if self.vertical else b.height for b in boxes]
         length, offset, gap = self._spacing(lengths, vertical if self.vertical else horizontal)
-        size = max(sizes, default=0)
+        baseline = None
+        if self.align_baseline:
+            baseline = max((b.baseline for b in boxes if b.baseline is not None), default=None)
+        size = max((b.width if self.vertical else b.height for b in boxes), default=0)
+        if baseline is not None:
+            size = max(b.height + b.baseline_shift(baseline) + b.extra_descent for b in boxes)
         positions = []
         for i, box in enumerate(boxes):
-            if not self.vertical and vertical.size is None:
-                if self.children[i].style.height == "match_parent":
-                    box = self.children[i].measure(box.width, size, fill_x=True)
-                    sizes[i] = box.height
-            side = self.round_side((size - sizes[i]) *
-                                   (horizontal if self.vertical else vertical).factor)
-            point = (side, round(offset)) if self.vertical else (round(offset), side)
-            positions.append((box, *point))
+            if not self.vertical and self.children[i].style.height == "match_parent":
+                if self.align_baseline or vertical.size is None:
+                    height = size if vertical.size is None else vertical.size
+                    height -= box.baseline_shift(baseline)
+                    box = self.children[i].measure(box.width, height, fill_x=True)
+            if self.vertical:
+                side = self.round_side((size - box.width) * horizontal.factor)
+                positions.append((box, side, round(offset)))
+            else:
+                side = self.round_side((size - box.height) * vertical.factor)
+                positions.append((box, round(offset), side + box.baseline_shift(baseline)))
             offset += lengths[i] + gap
-        return _group(size, length, positions) if self.vertical else _group(length, size, positions)
+        if self.vertical:
+            return _group(size, length, positions)
+        return _group(length, size, positions, baseline)
 
     def _spacing(self, lengths, main):
         gaps = max(0, len(lengths) - 1)
@@ -94,10 +105,13 @@ class _Linear(_Group):
 
 
 class Row(_Linear):
-    """横排，weight 按比例分配剩余宽度"""
+    """横排，weight 按比例分配剩余宽度，verticalAlign="baseline" 对齐首行基线"""
 
 
     def __init__(self, *children, equal=False, **style):
+        self.align_baseline = style.get("vertical_align") == "baseline"
+        if self.align_baseline:
+            del style["vertical_align"]
         super().__init__(*children, **style)
         self.equal = equal
 

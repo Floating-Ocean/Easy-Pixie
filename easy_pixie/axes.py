@@ -24,6 +24,8 @@ class AnchoredLabel(Label):
                 limit = int(limit * float(self.maximum[:-1]) / 100)
         elif self.maximum is not None:
             limit = min(limit, int(self.maximum)) if limit is not None else int(self.maximum)
+        if limit == 0:
+            return Box(0, 0, lambda *_: None)
         font = self.brush(self.weight, self.size)
         if self.mode in ("wrap", "items"):
             return self._wrapped(font, limit, horizontal.factor, width=horizontal.size,
@@ -34,15 +36,14 @@ class AnchoredLabel(Label):
         anchor = horizontal.factor if self.anchor is None else float(self.anchor)
         offset = self.x + width * anchor - line.width * horizontal.factor
 
-        def draw(image, x, y):
-            top = y + self.y
-            if self.mode in ("title", "heading"):
-                top, _ = line.align_ink(top, center=self.mode == "heading")
-            elif self.mode == "number":
-                top += (self.size - font.size) / 2
-            line.draw(image, x + offset, top, self.color)
-
-        return Box(width, self.size, draw)
+        top = self.y
+        if self.mode in ("title", "heading"):
+            top, _ = line.align_ink(top, center=self.mode == "heading")
+        elif self.mode == "number":
+            top += (self.size - font.size) / 2
+        return Box.label(width, self.size,
+                         lambda image, x, y: line.draw(image, x + offset, y + top, self.color),
+                         font, (top, top))
 
 
 class Bars(View):

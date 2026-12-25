@@ -3,7 +3,11 @@
 import unittest
 from unittest.mock import patch
 
-from easy_pixie import inflate
+import pixie
+
+from easy_pixie import FontFamily, Image, Label, Row, Spacer, StyledString, Text, draw_text, inflate
+from easy_pixie.axes import AnchoredLabel
+from easy_pixie.blocks import BlockText
 from easy_pixie.lines import Line
 
 
@@ -25,6 +29,66 @@ class TestConstraints(unittest.TestCase):
                 self.assertEqual(image.height, 48)
         empty = inflate('<BlockText size="20" maxWidth="0">AB</BlockText>')
         self.assertEqual(empty.measure(80).height, 0)
+
+    def test_narrow_column(self):
+        """文字列无空间或不足一个字时均不能覆盖邻列"""
+        for label in (Label("ABC", fit="wrap", size=30, weight=1),
+                      AnchoredLabel("ABC", fit="wrap", size=30, weight=1),
+                      Text(StyledString("ABC", "M", 30), weight=1),
+                      BlockText("ABC", size=30, weight=1)):
+            with self.subTest(view=type(label)):
+                row = Row(Spacer(width=60), label, Spacer(width=60, height=48))
+                self.assertEqual(row.measure(120).height, 48)
+                for width in (0, 1):
+                    image = row.render(120 + width)
+                    self.assertFalse(any(image.get_color(x, y).a for y in range(image.height)
+                                         for x in range(60 + width, image.width)))
+                self.assertGreater(label.measure(31).height, label.measure(120).height)
+
+    def test_tight_padding(self):
+        """内外边距不能挤占相邻列，单独断行仍保留原文"""
+        self.assertEqual(FontFamily().wrap_lines(["中文A"], 1, 36), ["中", "文", "A"])
+        for width in range(7):
+            row = inflate(f'''<Row width="{120+width}">
+                <Spacer width="60"/>
+                <Label weight="1" padding="2" margin="1" background="#ff0000">ABC</Label>
+                <Spacer width="60" height="48" background="#00ff00"/>
+            </Row>''')
+            image = row.render()
+            self.assertEqual(image.get_color(60+width, 1).g, 1)
+
+    def test_empty_layers(self):
+        """零宽面板和内容为空的图层不申请零尺寸图像"""
+        view = inflate('''<Column width="120">
+            <Row width="match_parent">
+                <Spacer width="60"/>
+                <Panel weight="1" height="30" fill="#000"/>
+                <Spacer width="60" height="48"/>
+            </Row>
+            <Layer width="60"><Label if="@show">ABC</Label></Layer>
+        </Column>''', {"show": False})
+        self.assertEqual(view.render().height, 48)
+
+    def test_empty_limits(self):
+        """图片尊重非强制上限，文字兼顾显式最大宽度"""
+        icon = Image(pixie.Image(20, 20))
+        self.assertEqual(icon.measure(0).width, 0)
+        self.assertEqual(icon.measure(height=0).height, 0)
+        self.assertEqual(icon.measure().width, 20)
+        self.assertEqual(AnchoredLabel("ABC", max_width=0).height, 0)
+        for width in (0, 1, 12):
+            text = StyledString("AVATAR" * 10, "M", 30, max_width=width)
+            image = pixie.Image(80, 140)
+            draw_text(image, text, 0, 0)
+            self.assertFalse(any(image.get_color(x, y).a for y in range(image.height)
+                                 for x in range(width, image.width)))
+
+    def test_item_spacing(self):
+        """条目列表和字符串遵循相同的显式行高"""
+        for values in (["ABC"], ["ABC", "ABC"]):
+            block = BlockText(values, size=30, line_multiplier=1.5)
+            plain = BlockText("\n".join(values), size=30, line_multiplier=1.5)
+            self.assertEqual(block.measure(100).height, plain.measure(100).height)
 
     def test_text_uses_tightest_limit(self):
         """内外限宽取较小值，并保留自然换行"""

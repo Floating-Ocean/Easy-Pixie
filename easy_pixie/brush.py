@@ -11,13 +11,15 @@ from .color import hex_to_color
 
 def parse_color(color):
     """支持带透明度的十六进制颜色及 Pixie 原生颜色"""
+    if not isinstance(color, str):
+        return color
     return hex_to_color(color) if color.startswith("#") else pixie.parse_color(color)
 
 
 def paint(color):
     """创建纯色画笔"""
     brush = pixie.Paint(pixie.SOLID_PAINT)
-    brush.color = parse_color(color) if isinstance(color, str) else color
+    brush.color = parse_color(color)
     return brush
 
 
@@ -51,7 +53,8 @@ class FontFamily:
     def wrap_lines(self, values, width, size, weight="M"):
         """分别折行并保留输入顺序"""
         font = self.brush(weight, size)
-        return [row.text for value in values if value for row in lines.wrap(font, value, width)]
+        return [row for value in values if value
+                for row, _ in lines.split_lines(font, value, width)]
 
     def wrap_items(self, items, width, size, weight="M", *, separator=" "):
         """优先保持条目完整"""

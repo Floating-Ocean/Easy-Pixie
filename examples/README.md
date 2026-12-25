@@ -55,6 +55,10 @@ view = Row(
 
 调用 `view.draw(image, x, y)` 画到现有图片。需要重复绘制时可以先用 `box = view.measure(width, height)` 完成排版，再多次调用 `box.draw(image, x, y)`。自定义组件继承 View，实现 content 方法并返回 Box。
 
+`Row verticalAlign="baseline"` 按首行基线对齐不同字号的文字。没有文字基线的子项靠上排列。内外边距会占用分配给子项的空间，剩余宽度为零时不绘制内容。单个字符宽于整列时，`FontFamily.wrap_lines` 保留原文，换行组件在列内排版，避免覆盖相邻内容。
+
+`BalancedColumns` 和 `ProgressGrid` 的 `columnGap` 只用于相邻列之间。末列之后的留白用容器的内边距指定。
+
 同一个 `UniformGrid` 内需要同步字号的 `BlockText` 可以声明相同的 `sizeGroup`，例如 `<BlockText id="value" size="30" minSize="16" sizeGroup="prices"/>`。网格按组内最小的适配字号重新测量，未分组的文字各自排版。
 
 ## 直接绑定模型

@@ -62,14 +62,22 @@ class Axis(NamedTuple):
 
 
 def _axis(request, available, padding, margin, factor):
-    space = None if available is None else available - sum(margin)
+    outer = sum(margin) if available is None else min(sum(margin), available)
+    space = None if available is None else available - outer
     size = space if request == "match_parent" else request
     if size == "wrap_content":
         size = None
     limit = space if size is None else size
-    inner = None if limit is None else max(0, limit - sum(padding))
+    extra = sum(padding) if limit is None else min(sum(padding), limit)
+    inner = None if limit is None else limit - extra
     return Axis(inner, None if size is None else inner, padding[0] + margin[0],
-                sum(padding), sum(margin), factor)
+                extra, outer, factor)
+
+
+def font_baseline(font):
+    """首行基线相对于 Pixie 行顶的距离"""
+    face = font.typeface
+    return round((face.ascent() + face.line_gap()/2) * font.scale())
 
 
 @dataclass
@@ -78,6 +86,20 @@ class Box:
     width: int
     height: int
     paint: Callable
+    baseline: int | None = None
+    extra_descent: int = 0
+
+    @classmethod
+    def label(cls, width, height, draw, font, offsets=(0, 0)):
+        """定高标签在基线行中额外保留末行下降部"""
+        first, last = offsets
+        bottom = round(last + font.default_line_height())
+        return cls(width, height, draw, round(first) + font_baseline(font),
+                   max(0, bottom - height))
+
+    def baseline_shift(self, guide):
+        """无基线的子项保持顶对齐"""
+        return 0 if guide is None or self.baseline is None else guide - self.baseline
 
     def draw(self, image, x=0, y=0):
         """返回下一个纵坐标"""
@@ -104,11 +126,13 @@ class View(ABC):
                          (pad.top, pad.bottom),
                          (margin.top, margin.bottom),
                          ("top", "center", "bottom").index(style.vertical_align)/2)
-        content = self.content(horizontal, vertical)
+        if horizontal.limit == 0 or vertical.limit == 0:
+            content = Box(0, 0, lambda *_: None)
+        else:
+            content = self.content(horizontal, vertical)
         w = (content.width if horizontal.size is None else horizontal.size) + horizontal.extra
         if vertical.size is None and style.min_height:
-            minimum = style.min_height - vertical.extra
-            vertical = vertical._replace(size=max(minimum, content.height))
+            vertical = vertical._replace(size=max(style.min_height-vertical.extra, content.height))
         h = (content.height if vertical.size is None else vertical.size) + vertical.extra
 
         def draw(image, x, y):
@@ -118,7 +142,11 @@ class View(ABC):
             content.draw(image, round(x + horizontal.origin(content.width)),
                          round(y + vertical.origin(content.height)))
 
-        return Box(w + horizontal.outer, h + vertical.outer, draw)
+        baseline = content.baseline
+        if baseline is not None:
+            baseline += round(vertical.origin(content.height))
+        return Box(w + horizontal.outer, h + vertical.outer, draw, baseline,
+                   0 if vertical.size is not None else content.extra_descent)
 
     @abstractmethod
     def content(self, horizontal, vertical):
@@ -190,7 +218,7 @@ class Image(View):
     def __init__(self, source: pixie.Image, fit="contain", clip_radius=0, tint=None, **style):
         self.clip_radius = clip_radius
         super().__init__(**style)
-        self.tint = parse_color(tint) if isinstance(tint, str) else tint
+        self.tint = parse_color(tint)
         self.source = source
         if fit not in ("contain", "cover", "fill"):
             raise ValueError("fit 仅支持 contain、cover、fill")
@@ -198,8 +226,6 @@ class Image(View):
 
     def content(self, horizontal, vertical):
         source = self.source
-        if horizontal.size == 0 or vertical.size == 0:
-            return Box(0, 0, lambda *_: None)
         w = horizontal.size or round(source.width * (vertical.size or source.height)/source.height)
         h = vertical.size or round(source.height * w/source.width)
         w = max(1, min(w, horizontal.limit or w))
@@ -276,7 +302,7 @@ class Label(View):
                 left = x + dx + (width-row.width)*factor
                 row.draw(image, left, y+dy+i*self.step, self.color)
 
-        return Box(width, self.step*len(rows), draw)
+        return Box.label(width, self.step*len(rows), draw, font, (dy, dy+self.step*(len(rows)-1)))
 
     def _fit(self, font, limit, shrink):
         return fit_line(font, " ".join(self.value.split()), limit, number=shrink)
@@ -290,11 +316,13 @@ class Label(View):
         if self.mode == "number" and limit is not None:
             left = (limit-line.width)*horizontal.factor
             top = (self.size-font.size)/2
-            return Box(limit, self.size,
-                       lambda img, x, y: line.draw(img, x+left, y+top, self.color))
+            return Box.label(limit, self.size,
+                             lambda img, x, y: line.draw(img, x+left, y+top, self.color),
+                             font, (top, top))
         top, end = line.ink_bounds() if self.mode == "title" else (0, self.size)
-        return Box(round(line.width), round(end)-round(top),
-                   lambda img, x, y: line.draw(img, x, y-round(top), self.color))
+        return Box.label(round(line.width), round(end)-round(top),
+                         lambda img, x, y: line.draw(img, x, y-round(top), self.color),
+                         font, (-round(top), -round(top)))
 
 
 class Text(View):
@@ -334,4 +362,5 @@ class Text(View):
                 dx = (width - box.w) * horizontal.factor - box.x
                 image.arrangement_fill_text(layout, pixie.translate(round(x+dx), round(y+dy-start)))
 
-        return Box(width, ceil(end-start) + text.padding_bottom, draw)
+        return Box(width, ceil(end-start) + text.padding_bottom, draw,
+                   font_baseline(text.font) - round(start))

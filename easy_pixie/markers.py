@@ -67,6 +67,8 @@ class Layer(Stack):
         items = super().content(horizontal, vertical)
         width = horizontal.size or items.width
         height = vertical.size or items.height
+        if not width or not height:
+            return items
 
         def draw(image, x, y):
             layer = pixie.Image(width, height)

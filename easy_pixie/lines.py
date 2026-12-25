@@ -82,7 +82,7 @@ _WORD = re.compile(r"[A-Za-z0-9_@./:+%\-]")
 
 def _break_at(font, part, width, start):
     length = _prefix(font, width, len(part)-start, lambda n: part[start:start+n])
-    end = start + max(length, 1)
+    end = start + length
     if end < len(part):
         if length > 1 and part[end] in "，。！？；：、）》】”":
             end -= 1
@@ -95,26 +95,37 @@ def _break_at(font, part, width, start):
     return end
 
 
-def wrap(font, text, width, max_lines=None, middle_ellipsis=False):
+def split_lines(font, text, width, max_lines=None):
     """保留显式换行，在宽度允许时将连续的西文单词整体换行"""
     for part in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         start = 0
         while True:
             if max_lines == 1:
-                yield fit(font, part[start:], width, middle_ellipsis=middle_ellipsis)
+                yield part[start:], True
                 return
             if max_lines is not None:
                 max_lines -= 1
             end = _break_at(font, part, width, start)
             if end >= len(part):
-                yield Line(part[start:], font)
+                yield part[start:], False
                 break
-            yield Line(part[start:end].rstrip(), font)
-            start = end
+            # 单字也放不下时仍向前推进，是否显示由绘制端决定
+            stop = max(start + 1, end)
+            yield part[start:stop].rstrip(), end == start
+            start = stop
             while start < len(part) and part[start].isspace():
                 start += 1
             if start == len(part):
                 break
+
+
+def wrap(font, text, width, max_lines=None, middle_ellipsis=False):
+    """给超宽字符留出行高，在行数受限时省略尾部"""
+    for value, overflow in split_lines(font, text, width, max_lines):
+        if overflow:
+            yield fit(font, value, width, middle_ellipsis=middle_ellipsis)
+        else:
+            yield Line(value, font)
 
 
 def wrap_items(font, items, width, separator=" "):

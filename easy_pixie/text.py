@@ -192,9 +192,13 @@ def _lines(text: StyledString, max_width: int):
                         split_tokens[-1] = token[:cut_pos]
                         draw_width = _text_size(split_tokens[-1], font=text.font)[0]
 
+                    if draw_width > max_width:
+                        split_tokens[-1] = ""
                     split_tokens.append("")
                     token = token[cut_pos:]
                     text_width -= draw_width
+                    if text_width <= max_width:  # 拆开字偶后，剩余文本的实际宽度可能改变
+                        text_width = _text_size(token, text.font)[0]
 
                 split_tokens[-1] = token
                 line_width = text_width
@@ -225,6 +229,8 @@ def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
         raise RuntimeError('Image should not be None for drawing.')
 
     text.max_width = text.max_width if text.max_width != -1 else _MAX_WIDTH
+    if text.max_width <= 0:
+        return y + text.padding_bottom
     offset = 0
 
     step = int(text.font.layout_bounds("A").y * text.line_multiplier)
