@@ -46,7 +46,7 @@ def get_default_font_path(font_weight: str) -> str:
     :param font_weight: 字重 (必需, 可选: "L", "R", "M", "B", "H")
     :return: 字体路径
     """
-    if font_weight not in _WEIGHTS.keys():
+    if font_weight not in _WEIGHTS:
         raise ValueError('font_weight must be "L", "R", "M", "B", "H"')
 
     return os.path.join(
