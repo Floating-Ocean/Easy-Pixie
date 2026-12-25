@@ -19,7 +19,7 @@
 
 项目不定期更新，Prs Welcome.
 
-[布局与 XML 示例](examples/README.md) · [统计图示例](examples/dashboard.xml)
+[布局架构与收据教程](docs/layout.md) · [布局与 XML 示例](examples/README.md) · [统计图示例](examples/dashboard.xml)
 
 
 ## 项目中的第三方资源
