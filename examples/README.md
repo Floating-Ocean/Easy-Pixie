@@ -61,6 +61,8 @@ view = Row(
 
 把下面的布局保存为 `team.xml`。单个入口可以直接用 `<View name="MemberView">` 包住布局。多个入口放进 `<Views>`，共用资源和边框。组件参数按调用处的属性传递。
 
+应用可以通过 `views.view_names` 发现 XML 中声明的 `View`。内部的 `Component` 和 `Import` 仍可按名称单独绘制。条件和循环写在根组件的子节点上，声明和根组件本身不接受 `if` 或 `for`。
+
 ```xml
 <Views>
     <View name="RosterView">

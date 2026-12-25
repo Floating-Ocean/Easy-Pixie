@@ -150,9 +150,13 @@ class _Node:
         return cls(value, **options)
 
 
-def _root(element):
+def _require_static(element):
     if "for" in element.attrib or "if" in element.attrib:
         raise ValueError("条件和循环应放在组件内部")
+
+
+def _root(element):
+    _require_static(element)
     return _Node(element)
 
 
@@ -167,27 +171,20 @@ def inflate(xml: str, data: Mapping | None = None, *, components=None):
 
 
 class Views:
-    """一个 XML 中的具名组件，每个组件都可作为独立入口"""
+    """view_names 列出 View 声明，entries 同时包含可单独绘制的组件"""
 
     def __init__(self, xml: str, *, directory=None):
         root = ElementTree.fromstring(xml)
         if root.tag not in ("Views", "View"):
             raise ValueError("需要 Views 或 View 根节点")
         self.entries = {}
-        self.resources = {}
-        files = {}
-        for resource in root.findall("Resources/*"):
-            if resource.tag == "Font":
-                path = (directory or Path()) / resource.attrib["src"]
-                files.update(dict.fromkeys(resource.attrib["weights"].split(), str(path.resolve())))
-                continue
-            key = f"{resource.tag.lower()}.{resource.attrib['name']}"
-            if key in self.resources:
-                raise ValueError(f"重复资源 {key}")
-            self.resources[key] = resource.attrib["value"]
-        self.fonts = FontFamily(files)
+        if root.tag == "Views":
+            _require_static(root)
+        self._load_resources(root, directory)
+        names = set()
         self.frame = Frame()
         for item in (root,) if root.tag == "View" else root:
+            _require_static(item)
             if item.tag == "Resources":
                 continue
             for node in item.iter():
@@ -198,6 +195,24 @@ class Views:
                 self.frame = Frame(**{k: v if k == "color" else int(v) for k, v in item.items()})
             else:
                 self._register(item, directory)
+                if item.tag == "View":
+                    names.add(item.attrib["name"])
+        self.view_names = frozenset(names)
+
+    def _load_resources(self, root, directory):
+        self.resources = {}
+        files = {}
+        for resource in root.findall("Resources/*"):
+            _require_static(resource)
+            if resource.tag == "Font":
+                path = (directory or Path()) / resource.attrib["src"]
+                files.update(dict.fromkeys(resource.attrib["weights"].split(), str(path.resolve())))
+                continue
+            key = f"{resource.tag.lower()}.{resource.attrib['name']}"
+            if key in self.resources:
+                raise ValueError(f"重复资源 {key}")
+            self.resources[key] = resource.attrib["value"]
+        self.fonts = FontFamily(files)
 
     def _register(self, item, directory):
         name = item.get("name")

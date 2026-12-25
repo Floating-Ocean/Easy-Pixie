@@ -6,7 +6,7 @@ import pixie
 
 from .brush import FontFamily, Painter
 from .color import GradientColor
-from .layout import Column, Row, _group, balanced_column_counts
+from .layout import Column, Row, _group, _shares, balanced_column_counts
 from .lines import draw_block
 from .shape import GradientDirection, Loc, draw_gradient_rect, draw_mask_rect, draw_rect
 from .text import calculate_width
@@ -34,13 +34,20 @@ class BlockText(View):
             "line_multiplier": style.pop("line_multiplier", 1),
         }
         self.size_group = style.pop("size_group", None)
-        self.options["max_width"] = int(style.pop("max_width", 0))
+        if "max_width" in style:
+            self.options["max_width"] = int(style.pop("max_width"))
         self.ink = style.pop("ink_top", None)
         super().__init__(**style)
 
     def content(self, horizontal, vertical):
         options = self.options.copy()
-        width = options.pop("max_width") or horizontal.limit or 1024
+        width = horizontal.limit
+        if width is None:
+            width = options.pop("max_width", 1024)
+        else:
+            width = min(width, options.pop("max_width", width))
+        if width <= 0:
+            return Box(0, 0, lambda *_: None)
         text = self.value
         sizes = _grid_sizes.get() if self.size_group else None
         size = self.size
@@ -156,15 +163,18 @@ class UniformGrid(Column):
         self.inset = int(inset)
         self.fill = _color(fill)
 
-    def _cells(self, inner):
+    def _cells(self, widths):
+        inner = [max(0, width-2*self.inset) for width in widths]
+
+        def measure():
+            return [v.measure(inner[i % self.columns]) for i, v in enumerate(self.children)]
+
         # 首次测量收集各组的最小字号，嵌套的网格各自维护一份
         sizes = {}
         token = _grid_sizes.set(sizes)
         try:
-            boxes = [v.measure(inner) for v in self.children]
-            if sizes:
-                boxes = [v.measure(inner) for v in self.children]
-            return boxes
+            boxes = measure()
+            return measure() if sizes else boxes
         finally:
             _grid_sizes.reset(token)
 
@@ -175,20 +185,24 @@ class UniformGrid(Column):
         if total is None:
             width = max(v.outer_width for v in self.children) + 2*self.inset
             total = (width+self.gap)*self.columns-self.gap
-        else:
-            width = max(0, (total+self.gap)//self.columns-self.gap)
-        boxes = self._cells(max(0, width-2*self.inset))
+        space = max(0, total-self.gap*(self.columns-1))
+        widths = list(_shares(space, [1]*self.columns))
+        boxes = self._cells(widths)
         height = max(self.cell_height, max(b.height for b in boxes))
         rows = (len(boxes)+self.columns-1)//self.columns
 
         def draw(image, x, y):
             for i, box in enumerate(boxes):
                 row, col = divmod(i, self.columns)
-                left, top = x+col*(width+self.gap), y+row*(height+self.gap)
-                if self.fill:
+                if col == 0:
+                    left = x
+                top = y+row*(height+self.gap)
+                width = widths[col]
+                if self.fill and width:
                     rect = Loc(left, top, width, height)
                     draw_mask_rect(image, rect, self.fill, self.style.radius)
                 box.draw(image, left+self.inset, top+(height-box.height)//2)
+                left += width+self.gap
 
         return Box(total, rows*(height+self.gap)-self.gap, draw)
 
