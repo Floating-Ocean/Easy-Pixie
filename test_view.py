@@ -18,9 +18,40 @@ def ink(image):
 class TestText(unittest.TestCase):
     """覆盖容器测量与实际绘制"""
 
+    def test_text_entry_points(self):
+        """两种 Python 输入与 XML 在反复测量时使用相同的字号与位置"""
+        value = "李华 ABC 123"
+        style = {"auto_size": True, "min_size": 12, "max_lines": 1, "line_height": "em"}
+        views = (Text(value, **style), Text(StyledString(value, "M", 24), **style),
+                 inflate('<Text autoSize="true" minSize="12" maxLines="1" '
+                         'lineHeight="em">李华 ABC 123</Text>'))
+        for width in (200, 60, 200):
+            bounds = [ink(view.render(width)) for view in views]
+            self.assertEqual(bounds, [bounds[0]] * 3)
+            self.assertLessEqual(bounds[0][2], width)
+
+    def test_shared_position(self):
+        """子组件背景和内容一起偏移"""
+        image = inflate('<Stack width="64" height="28">'
+                        '<Spacer width="6" height="6" x="12" y="7" background="#ff0000"/>'
+                        '</Stack>').render()
+        self.assertEqual(ink(image), (12, 7, 18, 13))
+
+    def test_gap_range(self):
+        """空间不足时先缩短间距，保留最小值"""
+        row = inflate('<Row gap="20" minGap="4"><Spacer width="10"/>'
+                      '<Spacer width="10"/></Row>')
+        self.assertEqual([row.measure(w).width for w in (60, 30, 20)], [40, 30, 24])
+
+    def test_removed_tags(self):
+        """已合并的标签不再注册"""
+        for tag in ("Label", "BlockText", "AnchoredLabel", "Panel", "FlexibleRow", "VerticalBar"):
+            with self.assertRaisesRegex(ValueError, "未知组件 " + tag):
+                inflate(f"<{tag}/>")
+
     def test_item_lines(self):
         """按条目整体换行，长名称缩略后仍显示后缀"""
-        xml = '<Label id="items" fit="items" size="24" separator=" · " lineHeight="32"/>'
+        xml = '<Text id="items" size="24" separator=" · " lineHeight="32"/>'
         items = ["January", ("abcdefghij" * 5, " 42%")]
         view = inflate(xml, {"items": items})
         self.assertEqual(view.measure(148).height, 64)
@@ -32,7 +63,7 @@ class TestText(unittest.TestCase):
 
     def test_fractional_label_limit(self):
         """相对宽度按可用空间计算"""
-        xml = '<AnchoredLabel size="24" maxWidth="25%">abcdefghijklmno</AnchoredLabel>'
+        xml = '<Text lineHeight="em" maxLines="1" size="24" maxWidth="25%">abcdefghijklmno</Text>'
         self.assertLessEqual(inflate(xml).measure(240).width, 60)
 
     def test_alignment(self):
@@ -70,5 +101,4 @@ class TestText(unittest.TestCase):
         self.assertEqual(Text(StyledString("\n", "R", 24)).height, 2*blank.height)
         text = StyledString("李华", "R", 24)
         self.assertGreater(Text(text, width=1).height, Text(text).height)
-        with self.assertRaises(ValueError):
-            Text(text, width=8, padding=4)
+        self.assertEqual(Text(text, width=8, padding=4).height, 8)

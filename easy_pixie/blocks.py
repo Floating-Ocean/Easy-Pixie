@@ -1,90 +1,11 @@
-"""定高行文本、等高网格与连续分栏"""
-
-from contextvars import ContextVar
+"""等高网格与连续分栏"""
 
 import pixie
 
-from .brush import FontFamily, Painter
 from .color import GradientColor
 from .layout import Column, Row, _group, _shares, balanced_column_counts
-from .lines import draw_block
 from .shape import GradientDirection, Loc, draw_gradient_rect, draw_mask_rect, draw_rect
-from .text import calculate_width
-from .view import Box, View, font_baseline, paint, parse_color
-
-
-_grid_sizes = ContextVar("grid_sizes", default=None)
-
-
-class BlockText(View):
-    """按字体默认行高排版，支持按词组折行、最小字号和墨迹顶边对齐"""
-
-    def __init__(self, value, *, size, font_weight="M", **style):
-        self.value, self.size, self.weight = value, size, font_weight
-        self.family = style.pop("font_family", None) or FontFamily()
-        self.options = {
-            "font_color": parse_color(style.pop("color", "#000")),
-            "max_lines": int(style.pop("max_lines", 0)) or None,
-            "min_size": int(style.pop("min_size", 0)) or None,
-            "middle_ellipsis": style.pop("overflow", "") == "middle",
-            "line_multiplier": style.pop("line_multiplier", 1),
-        }
-        self.size_group = style.pop("size_group", None)
-        if "max_width" in style:
-            self.options["max_width"] = int(style.pop("max_width"))
-        super().__init__(**style)
-
-    def content(self, horizontal, vertical):
-        options = self.options.copy()
-        width = horizontal.limit
-        if width is None:
-            width = options.pop("max_width", 1024)
-        else:
-            width = min(width, options.pop("max_width", width))
-        if width <= 0:
-            return Box(0, 0, lambda *_: None)
-        text = self.value
-        sizes = _grid_sizes.get() if self.size_group else None
-        size = self.size
-        if sizes is not None and self.size_group in sizes:
-            size = max(options["min_size"] or 1, min(size, sizes[self.size_group]))
-        if isinstance(text, list):
-            text = "\n".join(self.family.wrap_items(text, width, size, self.weight))
-        block = self.family.styled(str(text), self.weight, size, max_width=width, **options)
-        if sizes is not None:
-            sizes[self.size_group] = min(sizes.get(self.size_group, size), int(block.font.size))
-        return Box(calculate_width(block), block.height,
-                   lambda img, x, y: draw_block(img, block, x, y), font_baseline(block.font))
-
-
-class Panel(Column):
-    """带独立蒙版或渐变背景的列，支持叠加半透明颜色"""
-
-    accepts_children = True
-
-    def __init__(self, *children, fill=None, gradient=None, **style):
-        super().__init__(*children, **style)
-        self.fill = fill if gradient else parse_color(fill)
-        self.gradient = gradient
-
-    def measure(self, *args, **kwargs):
-        box = super().measure(*args, **kwargs)
-        m = self.margin
-        width, height = box.width - m.left - m.right, box.height - m.top - m.bottom
-        if width <= 0 or height <= 0:
-            return box
-
-        def draw(img, x, y):
-            loc = Loc(x + m.left, y + m.top, int(width), int(height))
-            if self.gradient:
-                draw_gradient_rect(img, loc, self.gradient,
-                                   GradientDirection.DIAGONAL_LEFT_TO_RIGHT)
-                Painter(img).rectangle((loc.x, loc.y, width, height), self.fill)
-            elif self.fill:
-                draw_mask_rect(img, loc, self.fill, min(self.style.radius, height // 2))
-            box.draw(img, x, y)
-
-        return Box(box.width, box.height, draw)
+from .view import Box, _grid_sizes, parse_color
 
 
 class _FixedColumns(Column):
@@ -134,23 +55,6 @@ class BalancedColumns(_FixedColumns):
             else:
                 pending.append(box)
         return _group(self.total, max(0, flush(y)-self.gap), positions)
-
-
-class FlexibleRow(Row):
-    """当行宽不足时收窄间距"""
-
-    accepts_children = True
-
-    def __init__(self, *children, min_gap=0, **style):
-        super().__init__(*children, **style)
-        self.minimum = int(min_gap)
-
-    def _spacing(self, lengths, main):
-        count = len(lengths) - 1
-        if count <= 0 or main.limit is None:
-            return super()._spacing(lengths, main)
-        gap = min(self.gap, max(self.minimum, (main.limit-sum(lengths))//count))
-        return sum(lengths)+gap*count, 0, gap
 
 
 class UniformGrid(Column):
@@ -313,23 +217,5 @@ class ProgressGrid(_FixedColumns):
             draw_rect(image, brush, loc, min(loc.width, loc.height)/2)
 
 
-class VerticalBar(View):
-    """从底部向上填充，可设置可见底座高度"""
-
-    def __init__(self, value, color, base=0, fraction=1, **style):
-        super().__init__(**style)
-        self.proportion = value
-        self.base = int(base)
-        self.fraction = fraction
-        self.paint = paint(color)
-
-    def content(self, horizontal, vertical):
-        w, h = horizontal.size, vertical.size
-        length = self.base + (h-self.base)*self.proportion*self.fraction
-        return Box(w, h, lambda img, x, y: draw_rect(
-            img, self.paint, Loc(x, y+h-length, w, length), self.style.radius))
-
-
 COMPONENTS = {cls.__name__: cls for cls in (
-    BlockText, Panel, BalancedColumns, FlexibleRow, UniformGrid, ProgressRow, ProgressGrid,
-    VerticalBar)}
+    BalancedColumns, UniformGrid, ProgressRow, ProgressGrid)}

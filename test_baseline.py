@@ -16,9 +16,9 @@ class BaselineTests(unittest.TestCase):
     def test_mixed_labels(self):
         """基线包含边距和字形顶部偏移，不改变折行间距"""
         row = inflate('''<Row verticalAlign="baseline" padding="5">
-            <Label size="40" margin="3" fit="title">ABC</Label>
-            <BlockText size="16" padding="2">XYZ</BlockText>
-            <Label size="18" fit="wrap" lineHeight="36">A&#10;B</Label>
+            <Text lineHeight="em" maxLines="1" inkAlign="top" autoSize="true" size="40" margin="3">ABC</Text>
+            <Text lineHeight="font" size="16" padding="2">XYZ</Text>
+            <Text size="18" lineHeight="36">A&#10;B</Text>
             <Spacer height="60"/>
         </Row>''')
         box = row.measure(500)
@@ -32,7 +32,7 @@ class BaselineTests(unittest.TestCase):
         """原生颜色在模板里可以直接绑定"""
         red = pixie.Color(1, 0, 0, 1)
         row = inflate('''<Row verticalAlign="baseline">
-            <Label size="32" color="@red">A</Label>
+            <Text lineHeight="em" maxLines="1" size="32" color="@red">A</Text>
             <Text size="24" color="@red">B</Text>
         </Row>''', {"red": red})
         image = row.render()
@@ -42,8 +42,8 @@ class BaselineTests(unittest.TestCase):
     def test_descenders_and_stretched_background(self):
         """下降部和拉伸背景均应位于行底以内"""
         row = inflate('''<Row verticalAlign="baseline">
-            <Label size="40">gj</Label>
-            <Label size="20" height="match_parent" background="#ff0000">qy</Label>
+            <Text lineHeight="em" maxLines="1" size="40">gj</Text>
+            <Text lineHeight="em" maxLines="1" size="20" height="match_parent" background="#ff0000">qy</Text>
         </Row>''')
         box = row.measure()
         image = pixie.Image(box.width, box.height + 40)

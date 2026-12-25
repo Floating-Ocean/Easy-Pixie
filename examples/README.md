@@ -47,11 +47,11 @@ view = Row(
 - 默认按内容测量。可显式指定 `wrap_content`、`match_parent` 或固定尺寸。父容器需要有可用尺寸才能填满。
 - `Row` 和 `Column` 先给固定项和 gap 留空间，再按 weight 分配主轴剩余空间。主轴用 justify 指定 start、center、end、space_between。横排用 verticalAlign 控制上下位置，竖排用 align 控制左右位置。
 - `Row equal="true"` 默认把余数分到各列。多张图表需要相同的像素比例尺时，可加 `roundMode="floor"`，每列宽度向下取整，余数留在行尾。按权重分配时，该选项对累计边界向下取整。
-- `Label fit="items" separator=" · " lineHeight="32"` 可绑定字符串列表，按完整条目折行。传入 `("Long name", " 42%")` 这样的二元组时，优先保留后缀并从名称中间省略。窄列中的 `AnchoredLabel` 可用 `maxWidth="25%"` 按可用宽度限制文本。
+- `Text separator=" · " lineHeight="32"` 可绑定字符串列表，按完整条目折行。传入 `("Long name", " 42%")` 这样的二元组时，优先保留后缀并从名称中间省略。窄列中的 `Text` 可用 `maxWidth="25%"` 按可用宽度限制文本。
 - `Grid` 用 columns 指定等宽列数，每行按最高项计算。`Flow` 在放不下下一个元素时换行。`Stack` 按声明顺序叠放。
 - `Text` 可绑定 StyledString。默认折行，ellipsis 为单行省略。align 支持 left、center、right，verticalAlign 支持 top、center、bottom。固定高度不足时不自动裁切。
 - `Image` 绑定 pixie.Image，fit 支持 contain、cover、fill。`Chart` 绑定序列名到非负数值列表的映射，序列和 labels 等长，kind 支持 line 和 bar。smooth 和 area 控制平滑和渐变填充。空序列或全零时显示 `emptyText`，设为 `""` 即可隐藏。
-- `Spacer` 用于留白，`Divider` 用于分隔。所有组件都能设置 background 和 radius，圆角只作用于背景。
+- `Spacer` 用于留白，`Divider` 用于分隔。所有组件都能设置 background、gradient 和 radius。x、y 移动绘制位置，xFraction、yFraction 指定内容区内的比例锚点，不改变相邻项的排版。
 
 调用 `view.draw(image, x, y)` 画到现有图片。需要重复绘制时可以先用 `box = view.measure(width, height)` 完成排版，再多次调用 `box.draw(image, x, y)`。自定义组件继承 View，实现 content 方法并返回 Box。
 
@@ -59,7 +59,7 @@ view = Row(
 
 `BalancedColumns` 和 `ProgressGrid` 的 `columnGap` 只用于相邻列之间。末列之后的留白用容器的内边距指定。
 
-同一个 `UniformGrid` 内需要同步字号的 `BlockText` 可以声明相同的 `sizeGroup`，例如 `<BlockText id="value" size="30" minSize="16" sizeGroup="prices"/>`。网格按组内最小的适配字号重新测量，未分组的文字各自排版。
+同一个 `UniformGrid` 内需要同步字号的 `Text` 可以声明相同的 `sizeGroup`，例如 `<Text lineHeight="font" id="value" size="30" minSize="16" sizeGroup="prices"/>`。网格按组内最小的适配字号重新测量，未分组的文字各自排版。
 
 ## 直接绑定模型
 
@@ -76,8 +76,8 @@ view = Row(
     </View>
     <View name="MemberView">
         <Row gap="12">
-            <Label id="person.name" weight="1"/>
-            <Label id="person.rate" format=".2%" fit="number" width="100" align="right"/>
+            <Text lineHeight="em" maxLines="1" id="person.name" weight="1"/>
+            <Text lineHeight="em" maxLines="1" autoSize="true" id="person.rate" format=".2%" width="100" align="right"/>
         </Row>
     </View>
 </Views>
@@ -101,7 +101,11 @@ member = views.render("MemberView", {"person": users[0]}, width=480)
 
 `id` 绑定内容，`@` 在属性中引用数据。路径按映射键或对象属性逐层读取，也支持只读映射。循环内可用 `user_index` 访问从零开始的索引。用 `Group` 包裹多个同级项时不会产生额外的布局容器。
 
-`Label` 默认单行省略，`fit="number"` 缩小字号，`fit="title"` 按可见字形顶边定位，`fit="wrap"` 可配合 `lineHeight` 换行。自定义图形可用 `Art` 绑定绘图函数，依次接收图像、左上角坐标、宽和高。
+`Text` 默认自然换行。`maxLines="1"` 限制为单行，`overflow="middle"` 从中间省略。`autoSize="true"` 自动缩小字号，`minSize` 可指定缩小下限。`lineHeight` 可填像素值、`font`（字体行高）、`em`（指定字号）或 `ink`（默认，按可见字形收紧上下边界）。`inkAlign="top"` 或 `inkAlign="center"` 将首行字形的顶边或中心对齐到参考线。
+
+`Row` 设置 `minGap` 后，空间不足时先收窄间距。`Shape` 内的 `Rect` 可按 `fraction` 填充。设置 `vertical="true"` 后从底部向上填充，`base` 是保留的最小长度。
+
+自定义图形可用 `Art` 绑定绘图函数，依次接收图像、左上角坐标、宽和高。
 
 多次渲染同一个文件时，可用 `from easy_pixie import template` 和 `views = template("team.xml")` 复用已编译的视图。修改 XML 或导入组件后，调用 `template.cache_clear()` 并重新获取模板。已有的 `views` 保留原来的内容。每次调用 `views.render()` 都可以传入新数据。画布尺寸由根组件或显式的 `width`、`height` 参数决定，数据里的同名字段只在 XML 引用时生效。
 
@@ -155,7 +159,7 @@ image = layout.render(width=480)
     <Component name="List">
         <Column background="#FFFFFF" padding="24" gap="12">
             <Group for="item in items">
-                <Label id="item.name"/>
+                <Text lineHeight="em" maxLines="1" id="item.name"/>
                 <Rule if="!@item_last" ink="@color.accent"/>
             </Group>
         </Column>

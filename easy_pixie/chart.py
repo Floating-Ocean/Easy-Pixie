@@ -5,10 +5,10 @@ from typing import NamedTuple
 
 import pixie
 
-from .text import StyledString
+from .brush import Painter
 from .view import Box, Text, View, paint
 
-__all__ = ["Chart"]
+__all__ = ["Chart", "Bars"]
 
 
 class _Style(NamedTuple):
@@ -74,10 +74,8 @@ class Chart(View):
             raise ValueError("仅支持非负有限数值")
 
     def _label(self, title, color):
-        text = StyledString(str(title), "M", self.chart.label_size,
-                            font_color=pixie.parse_color(color),
-                            custom_font_path=self.family.path("M") if self.family else None)
-        return Text(text, overflow="ellipsis")
+        return Text(title, size=self.chart.label_size, color=color,
+                    font_family=self.family, overflow="ellipsis")
 
     def _points(self, values, width, bottom, peak):
         count = len(values)
@@ -160,3 +158,36 @@ class Chart(View):
             box = label.measure(min(width, int(width*interval/count)))
             left = round(10+points[index][0]-box.width/2)
             box.draw(image, x+max(0, min(width+32-box.width, left)), y)
+
+
+class Bars(View):
+    """叠加柱图，数据为每列的数值和覆盖比例"""
+
+    def __init__(self, values, *, colors, gap=0, minimum=0, **style):
+        super().__init__(**style)
+        self.values = values
+        self.colors = colors
+        self.gap = gap
+        self.minimum = int(minimum)
+
+    def content(self, horizontal, vertical):
+        width, height = horizontal.limit or 0, vertical.size or 0
+        peak = max((value for value, _ in self.values), default=0)
+        step = width / max(1, len(self.values))
+
+        def draw(image, x, y):
+            if not peak:
+                return
+            painter = Painter(image)
+            for index, (value, fraction) in enumerate(self.values):
+                if not value:
+                    continue
+                size = max(self.minimum, round(height * value / peak))
+                left = x + index * step + self.gap / 2
+                painter.rectangle((left, y + height - size, step - self.gap, size), self.colors[0])
+                if fraction:
+                    part = max(1, round(size * fraction))
+                    painter.rectangle((left, y + height - part, step - self.gap, part),
+                                      self.colors[1])
+
+        return Box(width, height, draw)

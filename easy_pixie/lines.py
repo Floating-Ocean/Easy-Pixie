@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from math import ceil
 
 import pixie
 
@@ -151,23 +152,62 @@ def wrap_items(font, items, width, separator=" "):
 
 
 class TextBlock(StyledString):
-    """提前按行排版，测量和绘制共用断行结果"""
+    """一次排版得到各行的字形、行高和绘制位置"""
 
     def __init__(self, text, weight, size, **style):
         budget = style.pop("max_lines", None)
         middle = style.pop("middle_ellipsis", False)
         minimum = style.pop("min_size", None)
+        separator = style.pop("separator", " ")
+        spacing = style.pop("line_height", "font")
+        guide = style.pop("ink_align", None)
+        factor = style.pop("factor", 0)
         super().__init__("", weight, size, **style)
-        if minimum is not None:
-            fit(self.font, text, self.max_width, number=True, min_size=minimum)
-        self.lines = tuple(wrap(self.font, text, self.max_width, budget, middle))
+        if isinstance(text, (list, tuple)):
+            items = wrap_items(self.font, text, self.max_width, separator)
+            self.lines = tuple(Line(value, self.font) for value in items[:budget])
+        else:
+            if budget == 1:
+                text = " ".join(text.split())
+            if minimum:
+                fit(self.font, text, self.max_width, number=True, min_size=minimum)
+            self.lines = tuple(wrap(self.font, text, self.max_width, budget, middle))
         self.content = "\n".join(row.text for row in self.lines)
-        self.line_height = int(self.font.default_line_height() * self.line_multiplier)
+        step = size if spacing == "em" else self.font.default_line_height()
+        self.line_height = (spacing if isinstance(spacing, int)
+                            else int(step * self.line_multiplier))
         self.height = self.padding_bottom + self.line_height * len(self.lines)
+        self.width = 0
+        self.positions = []
+
+        if self.lines:
+            self._place(factor, spacing, guide)
+
+    def _place(self, factor, spacing, guide):
+        """按墨迹或行框测量，所有行共用同一横向对齐方式"""
+        if spacing == "ink" and not guide:
+            boxes = [self.font.typeset(row.text).compute_bounds() for row in self.lines]
+            step = self.line_height
+            top = min(i*step + b.y for i, b in enumerate(boxes))
+            end = max(i*step + b.y + (b.h or step) for i, b in enumerate(boxes))
+            self.height = ceil(end-top) + self.padding_bottom
+            self.width = ceil(max(b.w for b in boxes))
+            self.positions = [((self.width-b.w)*factor-b.x, i*step-top)
+                              for i, b in enumerate(boxes)]
+            return
+        widths = [row.width for row in self.lines]
+        self.width = round(max(widths))
+        top = (self.line_height-self.font.size)/2 if spacing == "em" else 0
+        if guide:
+            top, end = self.lines[0].align_ink(0, center=guide == "center")
+            if guide == "top":
+                self.height = end + self.padding_bottom + (len(widths)-1)*self.line_height
+        self.positions = [((self.width-width)*factor, top+i*self.line_height)
+                          for i, width in enumerate(widths)]
 
 
 def draw_block(image, block, x, y):
-    """绘制定高行并返回包含底部留白的下一个纵坐标"""
-    for index, row in enumerate(block.lines):
-        row.draw(image, x, y + block.line_height * index, block.font.paint.color)
+    """复用测量时确定的坐标，返回包含底部留白的纵坐标"""
+    for row, (dx, dy) in zip(block.lines, block.positions):
+        row.draw(image, x+dx, y+dy, block.font.paint.color)
     return y + block.height

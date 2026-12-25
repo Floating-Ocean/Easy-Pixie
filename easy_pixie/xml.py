@@ -6,24 +6,23 @@ from functools import lru_cache
 from pathlib import Path
 from xml.etree import ElementTree
 
-from . import axes, blocks, markers
+from . import blocks, markers
 from .brush import FontFamily, Frame
-from .chart import Chart
+from .chart import Bars, Chart
 from .layout import Column, Flow, Grid, Row, Stack
-from .text import StyledString
 from .vector import Circle, Path as VectorPath, Rays, Rect, Shape
-from .view import Art, Divider, Image, Label, Spacer, Text, parse_color
+from .view import Art, Divider, Image, Spacer, Text
 
 __all__ = ["Views", "inflate", "template"]
 
 _VIEWS = {cls.__name__: cls for cls in
-          (Row, Column, Flow, Grid, Stack, Text, Image, Spacer, Divider, Chart, Label, Art)}
+          (Row, Column, Flow, Grid, Stack, Text, Image, Spacer, Divider, Chart, Bars, Art)}
 
 
 _CONTAINERS = (Row, Column, Flow, Grid, Stack, Shape)
 _PRIMITIVES = {"Rect": Rect, "Circle": Circle, "Path": VectorPath, "Rays": Rays}
 _VIEWS.update(_PRIMITIVES, Shape=Shape)
-for module in (axes, blocks, markers):
+for module in (blocks, markers):
     _VIEWS.update(module.COMPONENTS)
 _PRIMITIVE_TYPES = tuple(_PRIMITIVES.values())
 
@@ -32,31 +31,18 @@ def _parse(key, value):
     if key in ("view_box", "center", "radii"):
         return tuple(map(int if key == "view_box" else float, value.split()))
     if value not in ("wrap_content", "match_parent") and key in (
-            "clip_radius", "label_size", "tick_step", "line_height", "min_height", "width",
+            "clip_radius", "label_size", "tick_step", "min_height", "width",
             "height", "size", "gap", "radius", "columns", "thickness", "count"):
         return int(value)
     if key in ("padding", "margin"):
         edges = tuple(map(int, value.split()))
         return edges[0] if len(edges) == 1 else edges
-    if key in ("weight", "line_multiplier", "stroke_width", "x", "y", "fraction", "step", "start"):
+    if key in ("base", "weight", "line_multiplier", "stroke_width", "x", "y",
+               "fraction", "step", "start"):
         return float(value)
-    if key in ("area", "smooth", "vertical", "legend", "equal", "dashed"):
+    if key in ("auto_size", "area", "smooth", "vertical", "legend", "equal", "dashed"):
         return {"true": True, "false": False}[value]
     return value.split() if key in ("colors", "labels") else value
-
-
-def _text(value, options):
-    size = options.pop("size", 24)
-    weight = options.pop("font_weight", "M")
-    color = options.pop("color", "#000000")
-    multiplier = options.pop("line_multiplier", 1)
-    family = options.pop("font_family", None)
-    path = options.pop("custom_font_path", None)
-    if not isinstance(value, StyledString):
-        value = StyledString(str(value), weight, size, font_color=parse_color(color),
-                             line_multiplier=multiplier,
-                             custom_font_path=family.path(weight) if family else path)
-    return Text(value, **options)
 
 
 def _lookup(data, path):
@@ -142,11 +128,8 @@ class _Node:
         value = options.pop("text", "")
         if self.key:
             value = _lookup(data, self.key)
-        if (cls in (Label, axes.AnchoredLabel, blocks.BlockText, Text, Chart)
-                and "custom_font_path" not in options):
+        if cls in (Text, Chart) and "custom_font_path" not in options:
             options.setdefault("font_family", views.get(FontFamily))
-        if cls is Text:
-            return _text(value, options)
         return cls(value, **options)
 
 

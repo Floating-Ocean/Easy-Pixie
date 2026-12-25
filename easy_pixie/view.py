@@ -1,19 +1,19 @@
 """静态图片的盒模型与基础组件"""
 
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from dataclasses import dataclass
-from math import ceil
 from typing import Callable, NamedTuple
 
 import pixie
 
-from .brush import mask_corners, paint, parse_color
-from .color import apply_tint
-from .lines import Line, fit as fit_line, wrap, wrap_items
-from .shape import Loc, draw_rect
+from .brush import FontFamily, mask_corners, paint, parse_color
+from .color import GradientColor, apply_tint
+from .lines import TextBlock, draw_block
+from .shape import GradientDirection, Loc, draw_gradient_rect, draw_mask_rect, draw_rect
 from .text import StyledString
 
-__all__ = ["View", "Text", "Image", "Spacer", "Divider", "Box", "Label", "Art", "square_image"]
+__all__ = ["View", "Text", "Image", "Spacer", "Divider", "Box", "Art", "square_image"]
 
 
 class Edges(NamedTuple):
@@ -42,7 +42,12 @@ class Style(NamedTuple):
     align: str = "left"
     vertical_align: str = "top"
     weight: float = 0
-    background: str | None = None
+    background: str | pixie.Color | None = None
+    gradient: GradientColor | None = None
+    x: float = 0
+    y: float = 0
+    x_fraction: float | None = None
+    y_fraction: float | None = None
     radius: int = 0
     min_height: int = 0
 
@@ -55,6 +60,10 @@ class Axis(NamedTuple):
     extra: int
     outer: int
     factor: float
+
+    def shift(self, length, fraction):
+        """将内容的对齐点移到指定比例坐标"""
+        return 0 if fraction is None else length * (float(fraction) - self.factor)
 
     def origin(self, length):
         """按内容尺寸计算起点"""
@@ -117,14 +126,14 @@ class View(ABC):
 
     def measure(self, width=None, height=None, *, fill_x=False, fill_y=False):
         """父布局提供可用空间，分配权重时可强制填满该轴"""
-        style, pad, margin = self.style, self.padding, self.margin
+        style = self.style
         horizontal = _axis("match_parent" if fill_x else style.width, width,
-                           (pad.left, pad.right),
-                           (margin.left, margin.right),
+                           (self.padding.left, self.padding.right),
+                           (self.margin.left, self.margin.right),
                            ("left", "center", "right").index(style.align)/2)
         vertical = _axis("match_parent" if fill_y else style.height, height,
-                         (pad.top, pad.bottom),
-                         (margin.top, margin.bottom),
+                         (self.padding.top, self.padding.bottom),
+                         (self.margin.top, self.margin.bottom),
                          ("top", "center", "bottom").index(style.vertical_align)/2)
         if horizontal.limit == 0 or vertical.limit == 0:
             content = Box(0, 0, lambda *_: None)
@@ -135,16 +144,28 @@ class View(ABC):
             vertical = vertical._replace(size=max(style.min_height-vertical.extra, content.height))
         h = (content.height if vertical.size is None else vertical.size) + vertical.extra
 
+        dx = style.x + horizontal.shift(w-horizontal.extra, style.x_fraction)
+        dy = style.y + vertical.shift(h-vertical.extra, style.y_fraction)
+
         def draw(image, x, y):
-            if style.background and w and h:
-                rect = Loc(x + margin.left, y + margin.top, w, h)
-                draw_rect(image, paint(style.background), rect, style.radius)
-            content.draw(image, round(x + horizontal.origin(content.width)),
-                         round(y + vertical.origin(content.height)))
+            if (style.background or style.gradient) and w and h:
+                rect = Loc(round(x+dx) + self.margin.left, round(y+dy) + self.margin.top, w, h)
+                radius = min(style.radius, w//2, h//2)
+                if style.gradient:
+                    draw_gradient_rect(image, rect, style.gradient,
+                                       GradientDirection.DIAGONAL_LEFT_TO_RIGHT, radius)
+                if style.background:
+                    color = parse_color(style.background)
+                    if radius and color.a < 1:
+                        draw_mask_rect(image, rect, color, radius)
+                    else:
+                        draw_rect(image, paint(color), rect, radius)
+            content.draw(image, round(x + horizontal.origin(content.width) + dx),
+                         round(y + vertical.origin(content.height) + dy))
 
         baseline = content.baseline
         if baseline is not None:
-            baseline += round(vertical.origin(content.height))
+            baseline += round(vertical.origin(content.height) + dy)
         return Box(w + horizontal.outer, h + vertical.outer, draw, baseline,
                    0 if vertical.size is not None else content.extra_descent)
 
@@ -260,107 +281,77 @@ class Art(View):
         return Box(width, height, lambda img, x, y: self.callback(img, x, y, width, height))
 
 
-class Label(View):
-    """按字号占位，支持省略、缩小、字形顶对齐和固定行距换行"""
-
-    normalize_lines = False
-
-    def __init__(self, value, *, size=24, **style):
-        self.mode = style.pop("fit", "text")
-        self.step = style.pop("line_height", size)
-        self.size = size
-        if self.mode == "items":
-            self.value = (tuple(value), style.pop("separator", " "))
-        else:
-            self.value = format(value, style.pop("format", ""))
-        self.color = parse_color(style.pop("color", "#000000"))
-        self.weight = style.pop("font_weight", "M")
-        family = style.pop("font_family", None)
-        path = style.pop("custom_font_path", None)
-        self.brush = family.brush if family else lambda w, s: StyledString(
-            "", w, s, custom_font_path=path).font
-        super().__init__(**style)
-
-    def _wrapped(self, font, limit, factor, *, width=None, offset=(0, 0)):
-        dx, dy = offset
-        limit = limit if limit is not None else float("inf")
-        if self.mode == "items":
-            items, separator = self.value
-            rows = [Line(text, font) for text in wrap_items(font, items, limit, separator)]
-            if not rows:
-                return Box(0, 0, lambda *_: None)
-        else:
-            rows = list(wrap(font, self.value, limit))
-        if self.normalize_lines:
-            for row in rows:
-                row.text = " ".join(row.text.split())
-        if width is None:
-            width = round(max(row.width for row in rows))
-
-        def draw(image, x, y):
-            for i, row in enumerate(rows):
-                left = x + dx + (width-row.width)*factor
-                row.draw(image, left, y+dy+i*self.step, self.color)
-
-        return Box.label(width, self.step*len(rows), draw, font, (dy, dy+self.step*(len(rows)-1)))
-
-    def _fit(self, font, limit, shrink):
-        return fit_line(font, " ".join(self.value.split()), limit, number=shrink)
-
-    def content(self, horizontal, vertical):
-        font = self.brush(self.weight, self.size)
-        limit = horizontal.limit
-        if self.mode in ("wrap", "items"):
-            return self._wrapped(font, limit, horizontal.factor)
-        line = self._fit(font, limit, self.mode in ("number", "title"))
-        if self.mode == "number" and limit is not None:
-            left = (limit-line.width)*horizontal.factor
-            top = (self.size-font.size)/2
-            return Box.label(limit, self.size,
-                             lambda img, x, y: line.draw(img, x+left, y+top, self.color),
-                             font, (top, top))
-        top, end = line.ink_bounds() if self.mode == "title" else (0, self.size)
-        return Box.label(round(line.width), round(end)-round(top),
-                         lambda img, x, y: line.draw(img, x, y-round(top), self.color),
-                         font, (-round(top), -round(top)))
+_grid_sizes = ContextVar("grid_sizes", default=None)
 
 
 class Text(View):
-    """按可见字形对齐的文本，支持自动换行或单行省略"""
+    """纯文本、条目或 StyledString 共用断行、字形测量和绘制"""
 
-    def __init__(self, text: StyledString, overflow="wrap", **style):
+    def __init__(self, text, *, size=24, font_weight="M", **style):
+        family = style.pop("font_family", None) or FontFamily()
+        path = style.pop("custom_font_path", None)
+        if isinstance(text, StyledString):
+            font = text.font
+            size, path = font.size, font.typeface.file_path
+            style.setdefault("color", font.paint.color)
+            style.setdefault("line_multiplier", text.line_multiplier)
+            style.setdefault("max_width", text.max_width)
+            style.setdefault("padding_bottom", text.padding_bottom)
+            text = text.content
+        self.size = size
+        self.weight = font_weight
+        self.maximum = style.pop("max_width", None)
+        self.size_group = style.pop("size_group", None)
+        auto_size = style.pop("auto_size", False)
+        self.minimum = int(style.pop("min_size", 1 if auto_size else 0))
+        overflow = style.pop("overflow", "wrap")
+        if overflow not in ("wrap", "ellipsis", "middle"):
+            raise ValueError("overflow 应为 wrap、ellipsis 或 middle")
+        budget = int(style.pop("max_lines", 0)) or None
+        if overflow != "wrap" and budget is None:
+            budget = 1
+        spacing = style.pop("line_height", "ink")
+        if spacing not in ("em", "font", "ink"):
+            spacing = int(spacing)
+        pattern = style.pop("format", "")
+        self.value = text if isinstance(text, (list, tuple)) else format(text, pattern)
+        self.options = {
+            "custom_font_path": path or family.path(font_weight),
+            "font_color": parse_color(style.pop("color", "#000")),
+            "line_multiplier": style.pop("line_multiplier", 1),
+            "line_height": spacing,
+            "padding_bottom": style.pop("padding_bottom", 0),
+            "ink_align": style.pop("ink_align", None),
+            "separator": style.pop("separator", " "),
+            "max_lines": budget,
+            "middle_ellipsis": overflow == "middle",
+        }
         super().__init__(**style)
-        self.text = text
-        if overflow not in ("wrap", "ellipsis"):
-            raise ValueError("overflow 仅支持 wrap、ellipsis")
-        self.overflow = overflow
-        if (isinstance(self.style.width, int) and
-                self.style.width <= self.padding.left + self.padding.right):
-            raise ValueError("内边距后须留出文字宽度")
+
+    def _limit(self, width):
+        if self.maximum is None:
+            return width
+        if isinstance(self.maximum, str) and self.maximum.endswith("%"):
+            if width is None:
+                return None
+            return min(width, int(width * float(self.maximum[:-1]) / 100))
+        return int(self.maximum) if width is None else min(width, int(self.maximum))
 
     def content(self, horizontal, vertical):
-        text = self.text
-        limit = text.max_width if horizontal.limit is None else min(
-            text.max_width, horizontal.limit)
-        if limit <= 0:
+        width = self._limit(horizontal.limit)
+        if width is not None and width <= 0:
             return Box(0, 0, lambda *_: None)
-        if self.overflow == "ellipsis":
-            lines = [fit_line(text.font, " ".join(text.content.splitlines()), limit).text]
-        else:
-            lines = (row.text for row in wrap(text.font, text.content, limit))
-        step = int(text.font.layout_bounds("A").y * text.line_multiplier)
-        rows = []
-        for i, line in enumerate(lines):
-            layout = text.font.typeset(line)
-            rows.append((layout, layout.compute_bounds(), i * step))
-        start = min(y + box.y for _, box, y in rows)
-        end = max(y + (box.y + box.h if box.h else step) for _, box, y in rows)
-        width = ceil(max(box.w for _, box, _ in rows))
-
-        def draw(image, x, y):
-            for layout, box, dy in rows:
-                dx = (width - box.w) * horizontal.factor - box.x
-                image.arrangement_fill_text(layout, pixie.translate(round(x+dx), round(y+dy-start)))
-
-        return Box(width, ceil(end-start) + text.padding_bottom, draw,
-                   font_baseline(text.font) - round(start))
+        sizes = _grid_sizes.get() if self.size_group else None
+        size = self.size
+        if sizes is not None:
+            size = max(self.minimum, min(size, sizes.get(self.size_group, size)))
+        block = TextBlock(self.value, self.weight, size, factor=horizontal.factor,
+                          max_width=width if width is not None else float("inf"),
+                          min_size=self.minimum, **self.options)
+        if not block.lines:
+            return Box(0, 0, lambda *_: None)
+        if sizes is not None:
+            sizes[self.size_group] = min(sizes.get(self.size_group, size), int(block.font.size))
+        return Box.label(block.width, block.height,
+                         lambda img, x, y: draw_block(img, block, x, y), block.font,
+                         (block.positions[0][1], block.positions[-1][1]))

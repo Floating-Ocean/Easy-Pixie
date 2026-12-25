@@ -5,9 +5,7 @@ from unittest.mock import patch
 
 import pixie
 
-from easy_pixie import FontFamily, Image, Label, Row, Spacer, StyledString, Text, draw_text, inflate
-from easy_pixie.axes import AnchoredLabel
-from easy_pixie.blocks import BlockText
+from easy_pixie import FontFamily, Image, Row, Spacer, StyledString, Text, draw_text, inflate
 from easy_pixie.lines import Line
 
 
@@ -20,22 +18,21 @@ class TestConstraints(unittest.TestCase):
             with self.subTest(maximum=maximum):
                 row = inflate(f'''<Row width="120">
                     <Spacer width="60"/>
-                    <BlockText weight="1" size="30" {maximum}>ABCDEFG</BlockText>
+                    <Text lineHeight="font" weight="1" size="30" {maximum}>ABCDEFG</Text>
                     <Spacer width="60" height="48"/>
                 </Row>''')
                 with patch.object(Line, "draw") as draw:
                     image = row.render()
                 draw.assert_not_called()
                 self.assertEqual(image.height, 48)
-        empty = inflate('<BlockText size="20" maxWidth="0">AB</BlockText>')
+        empty = inflate('<Text lineHeight="font" size="20" maxWidth="0">AB</Text>')
         self.assertEqual(empty.measure(80).height, 0)
 
     def test_narrow_column(self):
         """文字列无空间或不足一个字时均不能覆盖邻列"""
-        for label in (Label("ABC", fit="wrap", size=30, weight=1),
-                      AnchoredLabel("ABC", fit="wrap", size=30, weight=1),
+        for label in (Text("ABC", line_height="em", size=30, weight=1),
                       Text(StyledString("ABC", "M", 30), weight=1),
-                      BlockText("ABC", size=30, weight=1)):
+                      Text("ABC", line_height="font", size=30, weight=1)):
             with self.subTest(view=type(label)):
                 row = Row(Spacer(width=60), label, Spacer(width=60, height=48))
                 self.assertEqual(row.measure(120).height, 48)
@@ -51,7 +48,7 @@ class TestConstraints(unittest.TestCase):
         for width in range(7):
             row = inflate(f'''<Row width="{120+width}">
                 <Spacer width="60"/>
-                <Label weight="1" padding="2" margin="1" background="#ff0000">ABC</Label>
+                <Text lineHeight="em" maxLines="1" weight="1" padding="2" margin="1" background="#ff0000">ABC</Text>
                 <Spacer width="60" height="48" background="#00ff00"/>
             </Row>''')
             image = row.render()
@@ -62,10 +59,10 @@ class TestConstraints(unittest.TestCase):
         view = inflate('''<Column width="120">
             <Row width="match_parent">
                 <Spacer width="60"/>
-                <Panel weight="1" height="30" fill="#000"/>
+                <Column weight="1" height="30" background="#000"/>
                 <Spacer width="60" height="48"/>
             </Row>
-            <Layer width="60"><Label if="@show">ABC</Label></Layer>
+            <Layer width="60"><Text lineHeight="em" maxLines="1" if="@show">ABC</Text></Layer>
         </Column>''', {"show": False})
         self.assertEqual(view.render().height, 48)
 
@@ -75,7 +72,7 @@ class TestConstraints(unittest.TestCase):
         self.assertEqual(icon.measure(0).width, 0)
         self.assertEqual(icon.measure(height=0).height, 0)
         self.assertEqual(icon.measure().width, 20)
-        self.assertEqual(AnchoredLabel("ABC", max_width=0).height, 0)
+        self.assertEqual(Text("ABC", max_width=0).height, 0)
         for width in (0, 1, 12):
             text = StyledString("AVATAR" * 10, "M", 30, max_width=width)
             image = pixie.Image(80, 140)
@@ -86,13 +83,13 @@ class TestConstraints(unittest.TestCase):
     def test_item_spacing(self):
         """条目列表和字符串遵循相同的显式行高"""
         for values in (["ABC"], ["ABC", "ABC"]):
-            block = BlockText(values, size=30, line_multiplier=1.5)
-            plain = BlockText("\n".join(values), size=30, line_multiplier=1.5)
+            block = Text(values, size=30, line_multiplier=1.5)
+            plain = Text("\n".join(values), size=30, line_multiplier=1.5)
             self.assertEqual(block.measure(100).height, plain.measure(100).height)
 
     def test_text_uses_tightest_limit(self):
         """内外限宽取较小值，并保留自然换行"""
-        text = inflate('<BlockText size="20" maxWidth="80">ABCDEFG</BlockText>')
+        text = inflate('<Text lineHeight="font" size="20" maxWidth="80">ABCDEFG</Text>')
         narrow = text.measure(45)
         wide = text.measure(120)
         self.assertLessEqual(narrow.width, 45)
@@ -114,7 +111,7 @@ class TestConstraints(unittest.TestCase):
     def test_group_remeasures_each_column(self):
         """分组测量两次，每次都保留各列独立的限宽"""
         grid = inflate('''<UniformGrid columns="2" inset="3">
-            <BlockText for="item in items" id="item" size="28" sizeGroup="value"/>
+            <Text lineHeight="font" for="item in items" id="item" size="28" sizeGroup="value"/>
         </UniformGrid>''', {"items": ["A", "B"]})
         with (
             patch.object(grid.children[0], "measure", wraps=grid.children[0].measure) as left,

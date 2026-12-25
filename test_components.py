@@ -30,7 +30,7 @@ class TestComponents(unittest.TestCase):
     def test_anchored_label(self):
         """按行高折行，空白归一化保留原有行数"""
         view = inflate("""
-            <AnchoredLabel size="16" lineHeight="22" fit="wrap"
+            <Text size="16" lineHeight="22"
                            id="text" width="200" xFraction="0.5" align="center"/>
         """, {"text": "a   b\nc"})
         image = view.render()
@@ -44,7 +44,9 @@ class TestComponents(unittest.TestCase):
         image = inflate("""
             <Row>
                 <Bars id="points" width="40" height="20" colors="#ff0000 #0000ff"/>
-                <VerticalBar id="fraction" width="10" height="20" base="4" color="#00ff00"/>
+                <Shape width="10" height="20">
+                    <Rect vertical="true" fraction="@fraction" base="4" color="#00ff00"/>
+                </Shape>
             </Row>""", {"points": [(10, 0.5), (0, 0)], "fraction": 0.5}).render()
         self.assertEqual(image.get_color(10, 4).r, 1)
         self.assertEqual(image.get_color(10, 14).b, 1)
@@ -56,11 +58,11 @@ class TestComponents(unittest.TestCase):
         """等高时两栏平分内容，间距由剩余宽度决定"""
         image = inflate("""
             <BalancedColumns columns="2" columnWidth="24" columnGap="2">
-                <Panel fill="#ff0000" width="24" height="12"/>
-                <FlexibleRow gap="10">
+                <Column background="#ff0000" width="24" height="12"/>
+                <Row gap="10" minGap="0">
                     <Spacer width="10" height="12"/>
                     <Spacer width="10" height="12" background="#0000ff"/>
-                </FlexibleRow>
+                </Row>
             </BalancedColumns>""").render()
         self.assertEqual(image.height, 12)
         self.assertEqual(image.get_color(4, 6).r, 1)
@@ -71,7 +73,7 @@ class TestComponents(unittest.TestCase):
         image = inflate("""
             <UniformGrid width="120" columns="2" gap="4" fill="#ff0000">
                 <Column for="item in items">
-                    <BlockText id="item" size="24" minSize="10"/>
+                    <Text lineHeight="font" id="item" size="24" minSize="10"/>
                 </Column>
             </UniformGrid>""", {"items": ["ab", "123456"]}).render()
         self.assertEqual(image.width, 120)
@@ -94,7 +96,7 @@ class TestComponents(unittest.TestCase):
         """独立标签、普通容器和空容器均按单元格布局"""
         image = inflate("""
             <UniformGrid columns="2" gap="4" inset="2">
-                <Label size="12">A</Label>
+                <Text lineHeight="em" maxLines="1" size="12">A</Text>
                 <Column><Spacer width="30" height="16" background="#ff0000"/></Column>
                 <Column/>
             </UniformGrid>""").render()

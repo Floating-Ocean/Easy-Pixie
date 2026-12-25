@@ -24,16 +24,26 @@ class Rect:  # pylint: disable=too-many-instance-attributes
     radius: float = 0
     fraction: float = 1
     center_x: float | str | None = None
+    vertical: bool = False
+    base: float = 0
 
     def draw(self, painter, width, height):
         """绘制矩形"""
         w = width if self.width is None else _length(self.width, width)
         h = height if self.height is None else _length(self.height, height)
-        w *= self.fraction
+        y = _length(self.y, height)
+        span = h if self.vertical else w
+        base = min(span, self.base)
+        length = base + (span-base)*self.fraction
+        if self.vertical:
+            y += h-length
+            h = length
+        else:
+            w = length
         radius = min(self.radius, w / 2, h / 2) if w > 0 and h > 0 else 0
         x = (_length(self.x, width) if self.center_x is None
              else _length(self.center_x, width) - w / 2)
-        painter.rectangle((x, _length(self.y, height), w, h), self.color, radius)
+        painter.rectangle((x, y, w, h), self.color, radius)
 
 
 @dataclass

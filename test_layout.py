@@ -17,7 +17,6 @@ from easy_pixie import (
     Flow,
     Grid,
     Image,
-    Label,
     Layout,
     Row,
     Shape,
@@ -134,7 +133,7 @@ class TestBinding(unittest.TestCase):
 
     def test_mapping_bindings(self):
         """根作用域和循环项支持只读映射和自定义映射"""
-        xml = '<Column><Label for="row in rows" id="row.title"/></Column>'
+        xml = '<Column><Text for="row in rows" id="row.title"/></Column>'
         expected = inflate(xml, {"rows": [{"title": "ABC"}]}).render()
         data = MappingProxyType({"rows": [UserDict(title="ABC")]})
         self.assertEqual(pixels(inflate(xml, data).render()), pixels(expected))
@@ -187,13 +186,13 @@ class TestLayout(unittest.TestCase):
         bounds = []
         xml = """<Row gap="4">
             <Art id="mark" width="9" height="match_parent"/>
-            <Label id="body" fit="wrap" lineHeight="32" weight="1"/>
+            <Text id="body" lineHeight="32" weight="1"/>
         </Row>"""
         data = {"mark": lambda _, *box: bounds.append(box), "body": "甲\n乙\n丙"}
         image = inflate(xml, data).render(160)
         self.assertEqual(image.height, 96)
         self.assertEqual(bounds, [(0, 0, 9, 96)])
-        self.assertEqual(Label("甲\n乙", fit="wrap", line_height=30).measure().height, 60)
+        self.assertEqual(Text("甲\n乙", line_height=30).measure().height, 60)
 
     def test_empty_chart(self):
         """空序列可指定提示语或禁用提示"""
@@ -209,8 +208,8 @@ class TestLayout(unittest.TestCase):
     def test_size_group(self):
         """同组按实测宽度统一字号，支持嵌套容器且不修改原组件"""
         xml = """<UniformGrid columns="2">
-            <Column><Spacer/><Stack><BlockText size="30" minSize="10" sizeGroup="score">A</BlockText></Stack></Column>
-            <BlockText size="30" minSize="10" sizeGroup="score">123456</BlockText>
+            <Column><Spacer/><Stack><Text lineHeight="font" size="30" minSize="10" sizeGroup="score">A</Text></Stack></Column>
+            <Text lineHeight="font" size="30" minSize="10" sizeGroup="score">123456</Text>
         </UniformGrid>"""
         grid = inflate(xml)
         narrow = grid.measure(130).height
@@ -251,7 +250,7 @@ class TestLayout(unittest.TestCase):
 
     def test_format_and_shrink(self):
         """格式化后缩放，重复测量不改变原始字号"""
-        label = Label(0.3529, size=50, fit="number", format=".2%")
+        label = Text(0.3529, size=50, auto_size=True, max_lines=1, line_height="em", format=".2%")
         self.assertEqual(label.value, "35.29%")
         expected = pixels(label.render(240))
         label.render(70)
@@ -269,7 +268,7 @@ class TestLayout(unittest.TestCase):
 
     def test_view_interface(self):
         """所有内置组件共享绘制入口"""
-        for cls in (Art, Chart, Column, Divider, Flow, Grid, Image, Label, Shape,
+        for cls in (Art, Chart, Column, Divider, Flow, Grid, Image, Shape,
                     Row, Spacer, Stack, Text):
             self.assertTrue(issubclass(cls, View))
 
@@ -465,23 +464,20 @@ class TestTemplateResources(unittest.TestCase):
         """共享组件使用调用主题的字体，局部字体优先"""
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / "label.xml").write_text('<Label fontWeight="B">A</Label>', encoding="utf-8")
+            (root / "label.xml").write_text('<Text fontWeight="B">A</Text>', encoding="utf-8")
             xml = """<Views>
                 <Resources><Font weights="B H" src="heavy.ttf"/></Resources>
                 <Import name="Item" src="label.xml"/>
-                <Component name="Custom"><Label fontWeight="B" customFontPath="local.ttf"/></Component>
+                <Component name="Custom"><Text fontWeight="B" customFontPath="local.ttf"/></Component>
             </Views>"""
             first = Views(xml, directory=root)
             other = Views(xml.replace("heavy.ttf", "other.ttf"), directory=root)
             self.assertIsNone(first.fonts.path("M"))
-            with patch("easy_pixie.brush.StyledString") as draw:
-                for theme, file in [(first, "heavy.ttf"), (other, "other.ttf")]:
-                    theme.inflate("Item", {}).brush("B", 24)
-                    self.assertEqual(draw.call_args.kwargs["custom_font_path"],
-                                     str((root/file).resolve()))
-            with patch("easy_pixie.view.StyledString") as draw:
-                first.inflate("Custom", {}).brush("B", 24)
-                self.assertEqual(draw.call_args.kwargs["custom_font_path"], "local.ttf")
+            for theme, file in [(first, "heavy.ttf"), (other, "other.ttf")]:
+                item = theme.inflate("Item", {})
+                self.assertEqual(item.options["custom_font_path"], str((root/file).resolve()))
+            custom = first.inflate("Custom", {})
+            self.assertEqual(custom.options["custom_font_path"], "local.ttf")
 
     def test_relative_rect(self):
         """居中坐标和百分比尺寸使用局部画布"""

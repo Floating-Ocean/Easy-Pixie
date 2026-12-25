@@ -37,6 +37,7 @@ class _Group(View, ABC):
 class _Linear(_Group):
     vertical = False
     align_baseline = False
+    min_gap = None
 
     def __init__(self, *children, justify="start", round_mode="nearest", **style):
         super().__init__(*children, **style)
@@ -96,11 +97,15 @@ class _Linear(_Group):
 
     def _spacing(self, lengths, main):
         gaps = max(0, len(lengths) - 1)
-        length = sum(lengths) + self.gap*gaps
+        gap = self.gap
+        if self.min_gap is not None and gaps and main.limit is not None:
+            gap = min(gap, max(self.min_gap, (main.limit-sum(lengths))//gaps))
+        length = sum(lengths) + gap*gaps
         minimum = self.style.min_height - main.extra if self.vertical else 0
         extra = max(0, (main.size if main.size is not None else minimum) - length)
         offset = {"start": 0, "center": extra/2, "end": extra, "space_between": 0}[self.justify]
-        gap = self.gap + (extra/gaps if gaps and self.justify == "space_between" else 0)
+        if gaps and self.justify == "space_between":
+            gap += extra/gaps
         return length + extra, offset, gap
 
 
@@ -108,7 +113,8 @@ class Row(_Linear):
     """横排，weight 按比例分配剩余宽度，verticalAlign="baseline" 对齐首行基线"""
 
 
-    def __init__(self, *children, equal=False, **style):
+    def __init__(self, *children, equal=False, min_gap=None, **style):
+        self.min_gap = None if min_gap is None else int(min_gap)
         self.align_baseline = style.get("vertical_align") == "baseline"
         if self.align_baseline:
             del style["vertical_align"]
