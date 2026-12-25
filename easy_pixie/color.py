@@ -28,6 +28,10 @@ def apply_tint(img: pixie.Image, tint: pixie.Color | ThreeOrFourInts, ratio: int
     tint = decode_color_object(tint)
     width, height = img.width, img.height
     tinted_image = pixie.Image(width, height)
+    if ratio == 1 and not replace_alpha:
+        tinted_image.fill(pixie.Color(tint.r, tint.g, tint.b, 1))
+        tinted_image.mask_draw(img.new_mask(), pixie.translate(0, 0), pixie.MASK_BLEND)
+        return tinted_image
     for x in range(width):
         for y in range(height):
             orig_pixel = img.get_color(x, y)

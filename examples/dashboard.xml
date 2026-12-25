@@ -1,0 +1,31 @@
+<Column width="880" padding="36" gap="22" background="#0b1220">
+  <Row width="match_parent" verticalAlign="center" gap="14">
+    <Text size="34" fontWeight="H" color="#f0f5ff">分时提交</Text>
+    <Spacer weight="1"/>
+    <Text size="18" color="#abc5e5">00:00 — 23:59</Text>
+  </Row>
+  <Grid columns="3" gap="12">
+    <Column padding="20" gap="14" background="#15233a" radius="16">
+      <Text color="#a6bdd9" size="18">提交总数</Text>
+      <Text id="total" color="#eff6ff" size="38" fontWeight="H"/>
+    </Column>
+    <Column padding="20" gap="14" background="#15233a" radius="16">
+      <Text color="#a6bdd9" size="18">通过数</Text>
+      <Text id="passed" color="#4de0b4" size="38" fontWeight="H"/>
+    </Column>
+    <Column padding="20" gap="14" background="#15233a" radius="16">
+      <Text color="#a6bdd9" size="18">通过率</Text>
+      <Text id="rate" color="#eff6ff" size="38" fontWeight="H"/>
+    </Column>
+  </Grid>
+  <Chart id="hourly" height="248" padding="22" background="#15233a" radius="16"
+         labels="00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23"/>
+  <Chart id="hourly" kind="bar" height="214" padding="22" background="#15233a" radius="16"
+         labels="00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23"/>
+  <Divider color="#2a3f57"/>
+  <Row width="match_parent" gap="16" verticalAlign="center">
+    <Text size="21" fontWeight="H" color="#4de0b4">01</Text>
+    <Text id="name" weight="1" overflow="ellipsis" size="24" color="#eff6ff"/>
+    <Text id="score" fontWeight="H" size="26" color="#eff6ff"/>
+  </Row>
+</Column>

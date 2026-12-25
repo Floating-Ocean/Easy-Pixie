@@ -1,0 +1,212 @@
+"""组合布局，所有子元素都以含外边距的尺寸参与排版"""
+
+from abc import ABC
+from itertools import accumulate
+from math import floor
+
+from .view import Box, View
+
+__all__ = ["Row", "Column", "Stack", "Grid", "Flow", "balanced_column_counts"]
+
+
+def _group(width, height, positions):
+    def draw(image, x, y):
+        for box, left, top in positions:
+            box.draw(image, x + left, y + top)
+    return Box(width, height, draw)
+
+
+def _shares(total, weights, rounding=round):
+    """按累计比例取整，避免余数在最后一列形成空隙"""
+    amount = sum(weights)
+    used = previous = 0
+    for weight in weights:
+        used += weight
+        edge = rounding(total * used / amount)
+        yield edge - previous
+        previous = edge
+
+
+class _Group(View, ABC):
+    def __init__(self, *children, gap=0, **style):
+        super().__init__(**style)
+        self.children = children
+        self.gap = gap
+
+
+class _Linear(_Group):
+    vertical = False
+
+    def __init__(self, *children, justify="start", round_mode="nearest", **style):
+        super().__init__(*children, **style)
+        self.justify = justify
+        self.round_side = {"nearest": round, "floor": floor}[round_mode]
+
+    def _boxes(self, horizontal, vertical):
+        main = vertical if self.vertical else horizontal
+        weights = [v.style.weight for v in self.children]
+        if min(weights, default=0) < 0:
+            raise ValueError("weight 不能为负")
+        space = main.size
+        if space is None and any(weights):
+            space = main.limit
+        if space is None or not any(weights):
+            return [v.measure(horizontal.limit, vertical.size) for v in self.children]
+
+        boxes = [None if v.style.weight else v.measure(horizontal.limit, vertical.size)
+                 for v in self.children]
+        used = sum(b.height if self.vertical else b.width for b in boxes if b)
+        remaining = max(0, space - used - self.gap * (len(boxes)-1))
+        for i, share in enumerate(_shares(remaining, weights, self.round_side)):
+            if weights[i]:
+                view = self.children[i]
+                boxes[i] = (view.measure(horizontal.limit, share, fill_y=True) if self.vertical
+                            else view.measure(share, vertical.size, fill_x=True))
+        return boxes
+
+    def content(self, horizontal, vertical):
+        boxes = self._boxes(horizontal, vertical)
+        lengths = [b.height if self.vertical else b.width for b in boxes]
+        sizes = [b.width if self.vertical else b.height for b in boxes]
+        length, offset, gap = self._spacing(lengths, vertical if self.vertical else horizontal)
+        size = max(sizes, default=0)
+        positions = []
+        for i, box in enumerate(boxes):
+            if not self.vertical and vertical.size is None:
+                if self.children[i].style.height == "match_parent":
+                    box = self.children[i].measure(box.width, size, fill_x=True)
+                    sizes[i] = box.height
+            side = self.round_side((size - sizes[i]) *
+                                   (horizontal if self.vertical else vertical).factor)
+            point = (side, round(offset)) if self.vertical else (round(offset), side)
+            positions.append((box, *point))
+            offset += lengths[i] + gap
+        return _group(size, length, positions) if self.vertical else _group(length, size, positions)
+
+    def _spacing(self, lengths, main):
+        gaps = max(0, len(lengths) - 1)
+        length = sum(lengths) + self.gap*gaps
+        minimum = self.style.min_height - main.extra if self.vertical else 0
+        extra = max(0, (main.size if main.size is not None else minimum) - length)
+        offset = {"start": 0, "center": extra/2, "end": extra, "space_between": 0}[self.justify]
+        gap = self.gap + (extra/gaps if gaps and self.justify == "space_between" else 0)
+        return length + extra, offset, gap
+
+
+class Row(_Linear):
+    """横排，weight 按比例分配剩余宽度"""
+
+
+    def __init__(self, *children, equal=False, **style):
+        super().__init__(*children, **style)
+        self.equal = equal
+
+    def _boxes(self, horizontal, vertical):
+        if not self.equal or not self.children or horizontal.limit is None:
+            return super()._boxes(horizontal, vertical)
+        count = len(self.children)
+        space = max(0, horizontal.limit - self.gap * (count-1))
+        # 向下取整保持严格等宽，适用于共享比例尺的相邻图表
+        widths = [space // count] * count if self.round_side is floor else _shares(space, [1]*count)
+        return [child.measure(width, vertical.size, fill_x=True)
+                for child, width in zip(self.children, widths)]
+
+
+class Column(_Linear):
+    """竖排，weight 按比例分配剩余高度"""
+    vertical = True
+
+
+class Stack(_Group):
+    """按声明顺序叠放，后声明的组件在上层"""
+
+    def content(self, horizontal, vertical):
+        boxes = [v.measure(horizontal.limit, vertical.size) for v in self.children]
+        width = max((b.width for b in boxes), default=0)
+        height = max((b.height for b in boxes), default=0)
+        return _group(width, height, [
+            (b, round((width-b.width)*horizontal.factor), round((height-b.height)*vertical.factor))
+            for b in boxes
+        ])
+
+
+class Grid(_Group):
+    """等宽网格，按行高最大的单元格决定行高"""
+
+    def __init__(self, *children, columns=2, **style):
+        super().__init__(*children, **style)
+        if columns < 1:
+            raise ValueError("columns 至少为 1")
+        self.columns = columns
+
+    def content(self, horizontal, vertical):
+        width = horizontal.limit
+        gaps = self.gap * (self.columns-1)
+        if width is None:
+            width = max((v.outer_width for v in self.children), default=0)*self.columns + gaps
+        widths = list(_shares(max(0, width-gaps), [1]*self.columns))
+        positions = []
+        y = 0
+        for start in range(0, len(self.children), self.columns):
+            x = height = 0
+            for child, w in zip(self.children[start:start+self.columns], widths):
+                box = child.measure(w, fill_x=True)
+                positions.append((box, x, y))
+                x += w + self.gap
+                height = max(height, box.height)
+            y += height + self.gap
+        return _group(width, max(0, y-self.gap), positions)
+
+
+class Flow(_Group):
+    """按可用宽度自动换行，每行可单独居中或右对齐"""
+
+    def content(self, horizontal, vertical):
+        lines = []
+        boxes = []
+        width = 0
+        for view in self.children:
+            box = view.measure(horizontal.limit)
+            if (boxes and horizontal.limit is not None and
+                    width+self.gap+box.width > horizontal.limit):
+                lines.append((width, boxes))
+                boxes, width = [], 0
+            width += box.width + (self.gap if boxes else 0)
+            boxes.append(box)
+        lines.append((width, boxes))
+        width = max(w for w, _ in lines)
+        positions = []
+        y = 0
+        for length, row in lines:
+            x = round((width-length)*horizontal.factor)
+            height = max((b.height for b in row), default=0)
+            for box in row:
+                positions.append((box, x, y + round((height-box.height)*vertical.factor)))
+                x += box.width + self.gap
+            y += height + self.gap
+        return _group(width, y-self.gap, positions)
+
+
+def balanced_column_counts(heights, gap, columns):
+    """保持输入顺序并最小化最高栏的高度，等高时优先用更少的栏"""
+    if columns < 1:
+        raise ValueError("至少需要一栏")
+    total = len(heights)
+    if total == 0:
+        return [0] * columns
+    prefix = list(accumulate((h + gap for h in heights), initial=0))
+    # 保存每种前缀的最小高度和分栏结果，同高度时取最靠前的切分点
+    previous = {0: (0, [])}
+    candidates = []
+    for count in range(1, min(total, columns) + 1):
+        current = {}
+        for end in range(count, total + 1):
+            height, cut = min(
+                (max(previous[i][0], prefix[end] - prefix[i] - gap), i)
+                for i in range(count - 1, end) if i in previous
+            )
+            current[end] = (height, previous[cut][1] + [end-cut])
+        candidates.append(current[total])
+        previous = current
+    _, groups = min(candidates, key=lambda pair: pair[0])
+    return groups + [0] * (columns - len(groups))

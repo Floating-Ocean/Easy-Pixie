@@ -161,29 +161,8 @@ def calculate_height(strings: list[StyledString | None] | StyledString) -> int:
     return height
 
 
-def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
-              draw: bool = True) -> int:
-    """
-    绘制文本
-
-    :param image            目标图片
-    :param text             包装后的文本内容
-    :param x                文本左上角的横坐标
-    :param y                文本左上角的纵坐标
-    :param draw             是否绘制
-    :return                 文本基线的高度
-    """
-
-    def _draw_token(token_buffer: str, current_offset: int):
-        """绘制单词"""
-        if draw and image:
-            image.fill_text(text.font, token_buffer, pixie.translate(x, y + current_offset))
-
-    def _accumulate_offset() -> int:
-        """获取行高"""
-        _text_height = text.font.layout_bounds("A").y
-        return int(_text_height * text.line_multiplier)
-
+def _lines(text: StyledString, max_width: int):
+    """按显式换行和可用宽度分行，保留空行"""
     def _split_long_token(current_line: str) -> list[str]:
         tokens: list[str] = re.findall(r'\s+\S+|\S+|\s+', current_line)  # 分割为单词，并把空格放在单词前面处理
         line_width = 0
@@ -192,7 +171,7 @@ def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
             text_width = _text_size(token, font=text.font)[0]
             line_width += text_width
 
-            if line_width <= text.max_width:
+            if line_width <= max_width:
                 split_tokens[-1] += token
             else:
                 if len(split_tokens[-1]) > 0:
@@ -202,13 +181,13 @@ def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
                     token = token.lstrip()  # 保证除了第一行，每一行开头不是空格
                     text_width = _text_size(token, font=text.font)[0]
 
-                while text_width > text.max_width:  # 简单的文本分割逻辑，一行塞不下就断开
-                    n = text_width // text.max_width
-                    cut_pos = int(len(token) // n)
+                while token and text_width > max_width:  # 简单的文本分割逻辑，一行塞不下就断开
+                    n = text_width // max_width
+                    cut_pos = max(1, int(len(token) // n))
                     split_tokens[-1] = token[:cut_pos]
                     draw_width = _text_size(split_tokens[-1], font=text.font)[0]
 
-                    while draw_width > text.max_width and cut_pos > 0:  # 微调，保证不溢出
+                    while draw_width > max_width and cut_pos > 1:  # 微调，保证不溢出
                         cut_pos -= 1
                         split_tokens[-1] = token[:cut_pos]
                         draw_width = _text_size(split_tokens[-1], font=text.font)[0]
@@ -222,18 +201,36 @@ def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
 
         return [split for split in split_tokens if len(split) > 0]
 
+    for line in text.content.split("\n"):
+        if line.strip():
+            yield from _split_long_token(line)
+        else:
+            yield ""
+
+
+def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
+              draw: bool = True) -> int:
+    """
+    绘制文本
+
+    :param image            目标图片
+    :param text             包装后的文本内容
+    :param x                文本左上角的横坐标
+    :param y                文本左上角的纵坐标
+    :param draw             是否绘制
+    :return                 文本基线的高度
+    """
+
     if draw and image is None:
         raise RuntimeError('Image should not be None for drawing.')
 
     text.max_width = text.max_width if text.max_width != -1 else _MAX_WIDTH
     offset = 0
 
-    for line in text.content.split("\n"):
-        if not line.strip():  # 忽略空行
-            offset += _accumulate_offset()
-            continue
-        for current_token in _split_long_token(line):
-            _draw_token(current_token, offset)
-            offset += _accumulate_offset()
+    step = int(text.font.layout_bounds("A").y * text.line_multiplier)
+    for line in _lines(text, text.max_width):
+        if line and draw and image:
+            image.fill_text(text.font, line, pixie.translate(x, y + offset))
+        offset += step
 
     return y + offset + text.padding_bottom
