@@ -6,7 +6,7 @@ import pixie
 
 from .brush import Painter
 from .layout import Stack
-from .view import Box, View, parse_color
+from .view import Box, View
 
 
 @lru_cache(maxsize=64)
@@ -59,10 +59,6 @@ class Layer(Stack):
 
     accepts_children = True
 
-    def __init__(self, *children, **style):
-        self.fill = parse_color(style.pop("background", "#00000000"))
-        super().__init__(*children, **style)
-
     def content(self, horizontal, vertical):
         items = super().content(horizontal, vertical)
         width = horizontal.size or items.width
@@ -72,7 +68,6 @@ class Layer(Stack):
 
         def draw(image, x, y):
             layer = pixie.Image(width, height)
-            layer.fill(self.fill)
             items.draw(layer)
             image.draw(layer, pixie.translate(x, y))
 

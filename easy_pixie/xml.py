@@ -125,12 +125,13 @@ class _Node:
             return cls.build(options, views)
         if cls in (Spacer, Divider) or self.tag in _PRIMITIVES:
             return cls(**options)
-        value = options.pop("text", "")
-        if self.key:
-            value = _lookup(data, self.key)
         if cls in (Text, Chart) and "custom_font_path" not in options:
             options.setdefault("font_family", views.get(FontFamily))
-        return cls(value, **options)
+        if self.key:
+            options["text"] = _lookup(data, self.key)
+        if "text" in options or cls is Text:
+            return cls(options.pop("text", ""), **options)
+        return cls(**options)
 
 
 def _require_static(element):

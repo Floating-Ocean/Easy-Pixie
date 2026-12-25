@@ -8,6 +8,22 @@ from easy_pixie import inflate
 class TestComponents(unittest.TestCase):
     """检查静态组件、比例坐标和分栏"""
 
+    def test_layer_background(self):
+        """内边距与图层内容共享一层半透明圆角背景，子项仍裁剪"""
+        image = inflate("""
+            <Layer width="24" height="24" padding="4" radius="8" background="#ff000080">
+                <Spacer width="32" height="4" background="#0000ff"/>
+            </Layer>""").render()
+        self.assertEqual(image.get_color(0, 0).a, 0)
+        for x, y in ((2, 12), (12, 12), (21, 6)):
+            self.assertAlmostEqual(image.get_color(x, y).a, 0.5, delta=0.01)
+        self.assertEqual(image.get_color(19, 6).b, 1)
+
+    def test_divider_background(self):
+        """分隔线允许显式背景覆盖默认颜色"""
+        image = inflate('<Divider width="8" background="#ff0000"/>').render()
+        self.assertEqual(image.get_color(4, 0).g, 0)
+
     def test_marker_layer(self):
         """相对位置只在局部图层内生效，图层边界裁剪越界的图形"""
         image = inflate("""
@@ -38,6 +54,21 @@ class TestComponents(unittest.TestCase):
         for y in (0, 22):
             self.assertTrue(any(image.get_color(x, j).a for x in range(80, 120)
                                 for j in range(y, y + 22)))
+
+    def test_bar_height_bounds(self):
+        """最小高度和覆盖色块都不能侵入上一行"""
+        xml = """<Column width="20">
+            <Spacer height="8"/>
+            <Bars id="data" height="4" minimum="6" colors="#ff0000 #0000ff"/>
+        </Column>"""
+        for fraction in (0, 0.5, 1.5):
+            image = inflate(xml, {"data": [(1, fraction)]}).render()
+            self.assertEqual(image.get_color(10, 7).a, 0)
+            self.assertEqual(image.get_color(10, 8).a, 1)
+        image = inflate(xml.replace('minimum="6"', 'minimum="2"'),
+                        {"data": [(10, 0), (1, 0)]}).render()
+        self.assertEqual(image.get_color(15, 9).a, 0)
+        self.assertEqual(image.get_color(15, 10).r, 1)
 
     def test_bars(self):
         """覆盖以单列高度为基准，空列不绘制"""

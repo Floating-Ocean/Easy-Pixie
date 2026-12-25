@@ -5,8 +5,8 @@ from typing import NamedTuple
 
 import pixie
 
-from .brush import Painter
-from .view import Box, Text, View, paint
+from .brush import Painter, paint, parse_color
+from .view import Box, Text, View
 
 __all__ = ["Chart", "Bars"]
 
@@ -45,10 +45,10 @@ def _area(image, points, color, bottom, curve):
     path.line_to(points[0][0], bottom)
     path.close_path()
     gradient = pixie.Paint(pixie.LINEAR_GRADIENT_PAINT)
-    rgb = pixie.parse_color(color)
+    rgb = parse_color(color)
     for stop, y in enumerate((min(y for _, y in points), bottom)):
         gradient.gradient_handle_positions.append(pixie.Vector2(0, y))
-        tint = pixie.Color(rgb.r, rgb.g, rgb.b, 0.32*(1-stop))
+        tint = pixie.Color(rgb.r, rgb.g, rgb.b, rgb.a*0.32*(1-stop))
         gradient.gradient_stops.append(pixie.ColorStop(tint, stop))
     image.fill_path(path, gradient)
 
@@ -182,11 +182,11 @@ class Bars(View):
             for index, (value, fraction) in enumerate(self.values):
                 if not value:
                     continue
-                size = max(self.minimum, round(height * value / peak))
+                size = min(height, max(self.minimum, round(height * value / peak)))
                 left = x + index * step + self.gap / 2
                 painter.rectangle((left, y + height - size, step - self.gap, size), self.colors[0])
-                if fraction:
-                    part = max(1, round(size * fraction))
+                if fraction > 0:
+                    part = min(size, max(1, round(size * fraction)))
                     painter.rectangle((left, y + height - part, step - self.gap, part),
                                       self.colors[1])
 

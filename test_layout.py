@@ -107,6 +107,20 @@ class TestBinding(unittest.TestCase):
             view = inflate(xml, data, components={"Badge": lambda w: Spacer(width=w)})
             self.assertEqual(view.measure().width, 19 if gap == 1 else 17)
 
+    def test_custom_component_arguments(self):
+        """无内容时只传样式，显式文本和绑定值仍作为首个参数"""
+        class Badge(Spacer):
+            """沿用基类的纯样式构造函数"""
+
+        components = {"Badge": Badge, "Tag": lambda value: Spacer(width=len(value))}
+        xml = ('<Row><Badge width="5"/><Tag>abc</Tag><Tag id="value"/>'
+               '<Tag text=""/><Text/></Row>')
+        views = Views(f'<View name="Demo">{xml}</View>')
+        data = {"value": "xy"}
+        for view in (inflate(xml, data, components=components),
+                     views.inflate("Demo", data, components=components)):
+            self.assertEqual(view.measure().width, 10)
+
     def test_view_entries(self):
         """两个入口复用同一组件，按次绑定参数"""
         xml = """<Views>
@@ -377,6 +391,18 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(balanced_column_counts([5, 1, 3], 1, 2), [1, 2])
         self.assertEqual(balanced_column_counts([5, 0, 0], 0, 3), [3, 0, 0])
         self.assertEqual(balanced_column_counts([1, 1, 1], 1, 2), [1, 2])
+
+    def test_chart_native_colors(self):
+        """渐变、实线和柱形接受相同的原生颜色和字符串"""
+        def render(color, **options):
+            chart = Chart({"A": [1, 3, 2]}, colors=[color], **options)
+            return pixels(chart.render(200, 120))
+
+        for options in ({}, {"area": False}, {"kind": "bar"}):
+            self.assertEqual(render(RED, **options), render(pixie.parse_color(RED), **options))
+        self.assertNotEqual(render(RED), render(RED, area=False))
+        transparent = pixie.Color(1, 0, 0, 0)
+        self.assertEqual(render(transparent), render(transparent, area=False))
 
     def test_chart(self):
         """折线、渐变与柱状共用数据，覆盖单点与全零"""

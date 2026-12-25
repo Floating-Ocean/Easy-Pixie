@@ -139,18 +139,24 @@ class View(ABC):
             content = Box(0, 0, lambda *_: None)
         else:
             content = self.content(horizontal, vertical)
-        w = (content.width if horizontal.size is None else horizontal.size) + horizontal.extra
+        width = horizontal.extra + (content.width if horizontal.size is None else horizontal.size)
+        descent = content.extra_descent if vertical.size is None else 0
         if vertical.size is None and style.min_height:
             vertical = vertical._replace(size=max(style.min_height-vertical.extra, content.height))
-        h = (content.height if vertical.size is None else vertical.size) + vertical.extra
+            # 最小高度增加的空间中，只有位于内容下方的部分能容纳下降部
+            below = (vertical.size - content.height
+                     - (round(vertical.origin(content.height)) - vertical.offset))
+            descent = max(0, descent - below)
+        height = (content.height if vertical.size is None else vertical.size) + vertical.extra
 
-        dx = style.x + horizontal.shift(w-horizontal.extra, style.x_fraction)
-        dy = style.y + vertical.shift(h-vertical.extra, style.y_fraction)
+        dx = style.x + horizontal.shift(width-horizontal.extra, style.x_fraction)
+        dy = style.y + vertical.shift(height-vertical.extra, style.y_fraction)
 
         def draw(image, x, y):
-            if (style.background or style.gradient) and w and h:
-                rect = Loc(round(x+dx) + self.margin.left, round(y+dy) + self.margin.top, w, h)
-                radius = min(style.radius, w//2, h//2)
+            if (style.background or style.gradient) and width and height:
+                rect = Loc(round(x+dx) + self.margin.left, round(y+dy) + self.margin.top,
+                           width, height)
+                radius = min(style.radius, width//2, height//2)
                 if style.gradient:
                     draw_gradient_rect(image, rect, style.gradient,
                                        GradientDirection.DIAGONAL_LEFT_TO_RIGHT, radius)
@@ -166,8 +172,7 @@ class View(ABC):
         baseline = content.baseline
         if baseline is not None:
             baseline += round(vertical.origin(content.height) + dy)
-        return Box(w + horizontal.outer, h + vertical.outer, draw, baseline,
-                   0 if vertical.size is not None else content.extra_descent)
+        return Box(width + horizontal.outer, height + vertical.outer, draw, baseline, descent)
 
     @abstractmethod
     def content(self, horizontal, vertical):
@@ -219,7 +224,8 @@ class Divider(Spacer):
     def __init__(self, color="#cccccc", thickness=1, vertical=False, **style):
         style.setdefault("width", thickness if vertical else "match_parent")
         style.setdefault("height", "match_parent" if vertical else thickness)
-        super().__init__(background=color, **style)
+        style.setdefault("background", color)
+        super().__init__(**style)
 
 
 def square_image(image, size, radius=0, *, crop=True):

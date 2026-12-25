@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pixie
 
-from easy_pixie import inflate
+from easy_pixie import Box, Row, View, inflate
 from easy_pixie.lines import Line
 from easy_pixie.view import font_baseline
 
@@ -27,6 +27,20 @@ class BaselineTests(unittest.TestCase):
         starts = [call.args[3] + font_baseline(call.args[0].font) for call in draw.call_args_list]
         self.assertEqual(starts, [box.baseline]*3 + [box.baseline + 36])
         self.assertGreaterEqual(box.height, starts[-1] + 5)
+
+    def test_min_height_descent(self):
+        """只有内容下方新增的空间能抵消下降部余量"""
+        class LabelBox(View):
+            """固定基线位置，避免依赖具体字体"""
+
+            def content(self, horizontal, vertical):
+                return Box(10, 10, lambda *_: None, baseline=8, extra_descent=4)
+
+        for minimum, align, height in ((1, "top", 14), (12, "top", 14), (18, "top", 18),
+                                       (12, "center", 15), (12, "bottom", 16)):
+            label = LabelBox(min_height=minimum, vertical_align=align)
+            self.assertEqual(Row(label, vertical_align="baseline").height, height)
+        self.assertEqual(Row(LabelBox(height=10), vertical_align="baseline").height, 10)
 
     def test_native_color(self):
         """原生颜色在模板里可以直接绑定"""
