@@ -40,6 +40,24 @@ def clear_font_cache(font_path: str | None = None):
         _FONT_CACHE.pop(font_path, None)
 
 
+def get_default_font_path(font_weight: str) -> str:
+    """
+    获取默认字体的绝对路径
+    :param font_weight: 字重 (必需, 可选: "L", "R", "M", "B", "H")
+    :return: 字体路径
+    """
+    if font_weight not in _WEIGHTS.keys():
+        raise ValueError('font_weight must be "L", "R", "M", "B", "H"')
+
+    return os.path.join(
+        os.path.dirname(__file__),
+        "data",
+        "na1co-sans",
+        "ttf",
+        f'Na1coSans-{_WEIGHTS[font_weight]}.ttf'
+    )
+
+
 class StyledString:
     """包装类，打包文本绘制参数"""
 
@@ -78,13 +96,7 @@ class StyledString:
 
         font_color = decode_color_object(config["font_color"])
 
-        font_path = config["custom_font_path"] or os.path.join(
-            os.path.dirname(__file__),
-            "data",
-            "na1co-sans",
-            "ttf",
-            f'Na1coSans-{_WEIGHTS[font_weight]}.ttf'
-        )
+        font_path = config["custom_font_path"] or get_default_font_path(font_weight)
 
         self._init_font(font_path, font_size, font_color)
         self.height = draw_text(None, self, 0, 0, draw=False)
