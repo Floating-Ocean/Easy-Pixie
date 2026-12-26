@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 import pixie
 
-from easy_pixie import FontFamily, Image, Row, Spacer, StyledString, Text, draw_text, inflate
+from easy_pixie import (Chart, FontFamily, Image, Row, Spacer, StyledString, Text,
+                        draw_text, inflate)
 from easy_pixie.lines import Line
 
 
@@ -47,6 +48,27 @@ class TestConstraints(unittest.TestCase):
         self.assertEqual(line.text, "甲乙·丙丁")
         self.assertLess(line.font.size, 30)
         self.assertGreaterEqual(line.font.size, 10)
+
+    def test_chart_ticks(self):
+        """补出的最后一个刻度不覆盖前一个标签。"""
+        chart = Chart({"a": [1, 2, 3, 4]}, labels=["测试标签"]*4, legend=False)
+        with patch.object(Line, "draw", autospec=True) as draw:
+            chart.render(160, 120)
+        right = float("-inf")
+        self.assertGreaterEqual(len(draw.call_args_list), 2)
+        for call in draw.call_args_list:
+            line, _, x, _, _ = call.args
+            self.assertGreaterEqual(x, right)
+            right = x + line.width
+
+    def test_list_middle(self):
+        """中间省略保留超长项或跨行列表的末尾。"""
+        for items in (["abcdefghij"], ["abc", "def", "hij"]):
+            with patch.object(Line, "draw", autospec=True) as draw:
+                Text(items, size=24, overflow="middle").render(72)
+            value = draw.call_args.args[0].text
+            self.assertIn("…", value)
+            self.assertTrue(value.endswith("j"))
 
     def test_list_ellipsis(self):
         """条目超过可见行数时省略，恰好放下时保留末项。"""

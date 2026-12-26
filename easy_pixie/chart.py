@@ -169,11 +169,15 @@ class Chart(View):
         indices = list(range(0, count, interval))
         if (count-1-indices[-1])*width/count >= self.chart.label_size*2:
             indices.append(count-1)
+        right = 0
         for index in indices:
             label = self._label(self.labels[index], self.chart.axis_color)
             box = label.measure(min(width, int(width*interval/count)))
             left = round(10+points[index][0]-box.width/2)
-            box.draw(image, x+max(0, min(width+32-box.width, left)), y)
+            left = max(0, min(width+32-box.width, left))
+            if left >= right:
+                box.draw(image, x+left, y)
+                right = left + box.width
 
 
 class Bars(View):

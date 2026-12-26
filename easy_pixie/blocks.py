@@ -7,9 +7,8 @@ from typing import ClassVar
 import pixie
 
 from .brush import parse_color
-from .color import GradientColor
 from .layout import Grid, Row, ViewGroup, balanced_column_counts
-from .shape import GradientDirection, Loc, draw_gradient_rect, draw_mask_rect, draw_rect
+from .shape import Loc, draw_mask_rect, draw_rect
 from .view import Box, measure_text_groups
 from .xml_values import boolean, words
 
@@ -124,20 +123,27 @@ class ProgressRow(Row):
         self.key = tuple((c.r, c.g, c.b, c.a) for c in self.colors)
         self.dashed = dashed
 
+    @staticmethod
+    def _bounded(label, width, height):
+        box = label.measure(width, height)
+        if box.width > width:
+            return label.measure(width, height, fill_x=True)
+        return box
+
     def measure_tail(self, width):
         """预先测量数值，报告扣除行内外边距和数值之后的可用宽度。"""
         inner = self._horizontal_axis(width, True).limit
-        tail = self.children[-1].measure(inner, self._vertical_axis(None, False).size)
+        tail = self._bounded(self.children[-1], inner, self._vertical_axis(None, False).size)
         return tail, max(0, inner-tail.width)
 
     def _labels(self, width, height, tail_gap):
-        tail = self.children[-1].measure(width, height)
+        tail = self._bounded(self.children[-1], width, height)
         space = max(0, width-tail.width-tail_gap)
         positions = []
         dx = 0
         for index, label in enumerate(self.children[:-1]):
             gap = self.gap if index < len(self.children)-2 else 0
-            box = label.measure(max(0, space-dx-gap), height)
+            box = self._bounded(label, max(0, space-dx-gap), height)
             positions.append((box, dx))
             dx += box.width + gap
         positions.append((tail, dx))
@@ -233,10 +239,14 @@ class ProgressGrid(_FixedColumns):
             key = width, row.key
             if key not in cache:
                 tile = pixie.Image(width, self.bar_height)
-                stops = [0., 1.] if len(row.colors) == 2 else [0., .5, 1.]
-                draw_gradient_rect(tile, Loc(0, 0, width, self.bar_height),
-                                   GradientColor(row.colors, stops, ""),
-                                   GradientDirection.HORIZONTAL, min(width, self.bar_height)/2)
+                gradient = pixie.Paint(pixie.LINEAR_GRADIENT_PAINT)
+                for dx in (0, width):
+                    gradient.gradient_handle_positions.append(pixie.Vector2(dx, 0))
+                for i, color in enumerate(row.colors):
+                    stop = i / (len(row.colors)-1)
+                    gradient.gradient_stops.append(pixie.ColorStop(color, stop))
+                draw_rect(tile, gradient, Loc(0, 0, width, self.bar_height),
+                          min(width, self.bar_height)/2)
                 cache[key] = tile
             image.draw(cache[key], pixie.translate(x, y+self.bar_top))
 

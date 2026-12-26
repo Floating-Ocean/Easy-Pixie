@@ -132,7 +132,7 @@ def wrap(font, text, width, max_lines=None, middle_ellipsis=False, **options):
             yield Line(value, font)
 
 
-def wrap_items(font, items, width, separator=" "):
+def wrap_items(font, items, width, separator=" ", *, middle=False):
     """优先按完整条目换行，过长单项用省略号截断"""
     rows = []
     pending = ""
@@ -142,7 +142,7 @@ def wrap_items(font, items, width, separator=" "):
             name, suffix = item
             piece = fit(font, name, width, middle_ellipsis=True, suffix=suffix).text
         else:
-            piece = fit(font, item, width).text
+            piece = fit(font, item, width, middle_ellipsis=middle).text
         candidate = separator.join((pending, piece)) if pending else piece
         if pending and font.layout_bounds(candidate).x > width:
             rows.append(pending)
@@ -181,8 +181,11 @@ class TextBlock(StyledString):
         if isinstance(text, (list, tuple)):
             if minimum:
                 self._shrink_items(separator, budget, minimum)
-            items = wrap_items(self.font, text, self.max_width, separator)
-            if budget and len(items) > budget and style.get("ellipsis"):
+            items = wrap_items(self.font, text, self.max_width, separator, middle=middle)
+            if budget and len(items) > budget and middle:
+                rest = separator.join(items[budget-1:])
+                items[budget-1] = fit(self.font, rest, self.max_width, middle_ellipsis=True).text
+            elif budget and len(items) > budget and style.get("ellipsis"):
                 last = items[budget-1].removesuffix("…") + "…"
                 items[budget-1] = fit(self.font, last, self.max_width).text
             self.lines = tuple(Line(value, self.font) for value in items[:budget])

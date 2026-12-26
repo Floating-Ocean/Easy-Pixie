@@ -77,6 +77,25 @@ class TestComposition(unittest.TestCase):
         self.assertEqual(small_box.height, large_box.height)
         self.assertLess(large_box.height, normal)
 
+    def test_progress_gradient(self):
+        """三色色标在水平方向依次出现。"""
+        row = ProgressRow(Spacer(width=6), fraction=1, colors=["#f00", "#0f0", "#00f"])
+        image = progress(row, width=90).render()
+        self.assertGreater(image.get_color(4, 6).r, 0.85)
+        self.assertEqual(image.get_color(5, 3).r, image.get_color(5, 6).r)
+        self.assertGreater(image.get_color(40, 6).g, 0.95)
+        self.assertGreater(image.get_color(75, 6).b, 0.85)
+
+    def test_fixed_progress_label(self):
+        """标签的固定宽度不能占用尾值和间距。"""
+        label = Spacer(width=36, height=10, background="#ff0000")
+        tail = Spacer(width=10, height=10, background="#0000ff")
+        row = ProgressRow(label, tail, fraction=0, colors=["#ff0000"])
+        image = progress(row, width=40).render()
+        self.assertEqual(image.get_color(25, 5).r, 1)
+        self.assertEqual(image.get_color(26, 5).a, 0)
+        self.assertEqual(image.get_color(30, 5).b, 1)
+
     def test_progress_row_style_and_scale(self):
         """首行控制共享比例，内外边距、背景和高度由行处理。"""
         tail = Spacer(width=10, height=10, background="#0000ff")
