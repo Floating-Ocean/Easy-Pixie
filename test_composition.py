@@ -130,8 +130,9 @@ class TestComposition(unittest.TestCase):
     def test_stretched_image_reflow(self):
         """图片变宽使权重文字多换一行时，行高也随之增长。"""
         icon = Image(pixie.Image(10, 10), height="match_parent")
-        label = Text("甲"*9, size=20, line_height=20, weight=1)
-        self.assertEqual(Row(icon, label, width=120).measure().height, 60)
+        for height in (None, "match_parent"):
+            label = Text("甲"*9, size=20, line_height=20, weight=1, height=height)
+            self.assertEqual(Row(icon, label, width=120).measure().height, 60)
 
     def test_stretched_tail(self):
         """先测量拉伸后的尾图，再为所有行计算统一比例。"""

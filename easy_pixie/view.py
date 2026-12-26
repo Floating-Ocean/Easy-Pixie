@@ -291,8 +291,8 @@ class Image(View):
     def content(self, horizontal, vertical):
         source = self.source
         w = horizontal.size or round(source.width * (vertical.size or source.height)/source.height)
-        h = vertical.size or round(source.height * w/source.width)
         w = max(1, min(w, horizontal.limit or w))
+        h = vertical.size or round(source.height * w/source.width)
         h = max(1, min(h, vertical.limit or h))
         if self.fit == "cover" and w == h:
             source = square_image(source, w)

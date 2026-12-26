@@ -71,6 +71,7 @@ class _Linear(ViewGroup):
             boxes[i] = child.measure(box.width if fill else horizontal.limit,
                                      height - box.baseline_shift(baseline), fill_x=fill,
                                      _baseline=box.baseline if self.align_baseline else None)
+        needed = 0
         if distribute:
             used = sum(box.width for box, weight in zip(boxes, weights) if not weight)
             room = self._remaining(horizontal.limit, used)
@@ -78,12 +79,15 @@ class _Linear(ViewGroup):
                 if not weights[i]:
                     continue
                 child, box = self.children[i], boxes[i]
+                if share != box.width:
+                    box = child.measure(share, fill_x=True)
+                    needed = max(needed, box.height + box.baseline_shift(baseline))
                 if child.style.height == "match_parent":
-                    boxes[i] = child.measure(share, height - box.baseline_shift(baseline),
-                                             fill_x=True, _baseline=box.baseline
-                                             if self.align_baseline else None)
-                elif share != box.width:
-                    boxes[i] = child.measure(share, fill_x=True)
+                    box = child.measure(share, height - box.baseline_shift(baseline),
+                                        fill_x=True, _baseline=box.baseline
+                                        if self.align_baseline else None)
+                boxes[i] = box
+        return needed
 
     def _boxes(self, horizontal, vertical):
         main = vertical if self.vertical else horizontal
@@ -128,8 +132,9 @@ class _Linear(ViewGroup):
             # 图片变宽可能使相邻文字增加行数，限制自定义组件相互依赖时的复测次数。
             for _ in range(8):
                 height = size if vertical.size is None else vertical.size
-                self._stretch_boxes(boxes, horizontal, height, baseline)
+                natural = self._stretch_boxes(boxes, horizontal, height, baseline)
                 needed, guide = self._cross_size(boxes, vertical)
+                needed = max(needed, natural)
                 if vertical.size is not None or (needed <= size and guide == baseline):
                     break
                 size, baseline = max(size, needed), guide

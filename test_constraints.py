@@ -131,6 +131,14 @@ class TestConstraints(unittest.TestCase):
         </Column>''', {"show": False})
         self.assertEqual(view.render().height, 48)
 
+    def test_image_aspect_ratio(self):
+        """高度自适应时，按受限宽度推导图像高度。"""
+        for fit in ("contain", "fill", "cover"):
+            source = pixie.Image(200, 100)
+            with self.subTest(fit=fit):
+                self.assertEqual(Image(source, fit=fit).measure(50).height, 25)
+                self.assertEqual(Image(source, fit=fit, height=80).measure(50).height, 80)
+
     def test_empty_limits(self):
         """图片尊重非强制上限，文字兼顾显式最大宽度"""
         icon = Image(pixie.Image(20, 20))
