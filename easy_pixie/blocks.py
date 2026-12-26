@@ -127,25 +127,34 @@ class ProgressRow(Row):
     def measure_tail(self, width):
         """预先测量数值，报告扣除行内外边距和数值之后的可用宽度。"""
         inner = self._horizontal_axis(width, True).limit
-        tail = self.children[-1].measure(inner)
+        tail = self.children[-1].measure(inner, self._vertical_axis(None, False).size)
         return tail, max(0, inner-tail.width)
 
-    def content(self, horizontal, vertical, *, tail=None, track=None, tail_gap=0):
-        if track is None:
-            return super().content(horizontal, vertical)
-        end = max(0, horizontal.limit-tail.width)
+    def _labels(self, width, height, tail, track, tail_gap):
+        end = max(0, width-tail.width)
         space = max(0, end-tail_gap)
         positions = []
         dx = 0
         for index, label in enumerate(self.children[:-1]):
             gap = self.gap if index < len(self.children)-2 else 0
-            box = label.measure(max(0, space-dx-gap))
+            box = label.measure(max(0, space-dx-gap), height)
             positions.append((box, dx, 0))
             dx += box.width + gap
         positions.append((tail, min(end, max(track.width, dx)+tail_gap), 0))
+        return positions
+
+    def content(self, horizontal, vertical, *, tail=None, track=None, tail_gap=0):
+        if track is None:
+            return super().content(horizontal, vertical)
+        positions = self._labels(horizontal.limit, vertical.size, tail, track, tail_gap)
+        height = max(track.height, *(box.height for box, _, _ in positions))
+        if vertical.size is None:
+            height = max(height, self.style.min_height - vertical.extra)
+            for i, (child, (box, x, y)) in enumerate(zip(self.children, positions)):
+                if child.style.height == "match_parent":
+                    positions[i] = (child.measure(box.width, height, fill_x=True), x, y)
         # 虚线放在标签下方，实心渐变覆盖标签底部。
         positions.insert(0 if self.dashed else len(positions), (track, 0, 0))
-        height = max(box.height for box, _, _ in positions)
         return Box.group(horizontal.limit, height, positions)
 
 

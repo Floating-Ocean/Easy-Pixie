@@ -98,6 +98,22 @@ class TestComposition(unittest.TestCase):
             self.assertEqual(image.get_color(x+47, y).r, 0)
             self.assertEqual(image.get_color(x+50, y).b, 1)
 
+    def test_progress_match_parent_height(self):
+        """固定行和自适应行都要让标签与尾部填满内边距之间的空间。"""
+        for height, middle, expected in ((24, 6, 20), (None, 18, 18), (None, 4, 10)):
+            with self.subTest(height=height, middle=middle):
+                row = ProgressRow(
+                    Spacer(width=6, height="match_parent", background="#00ff00"),
+                    Spacer(width="match_parent", height=middle),
+                    Spacer(width=6, height="match_parent", background="#0000ff"),
+                    padding=2, height=height, fraction=0, colors=["#ff0000"])
+                image = progress(row).render()
+                self.assertEqual(image.height, expected + 4)
+                for x in (3, 64):
+                    self.assertEqual(image.get_color(x, 1).a, 0)
+                    self.assertEqual(image.get_color(x, expected+1).a, 1)
+                    self.assertEqual(image.get_color(x, expected+2).a, 0)
+
     def test_progress_range(self):
         """极端比例仍给尾部留出空间，非法参数在绘图前报错。"""
         tail = Spacer(width=6, height=10, background="#0000ff")

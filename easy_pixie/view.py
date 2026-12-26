@@ -149,14 +149,16 @@ class View(ABC):
                      (self.margin.left, self.margin.right),
                      ("left", "center", "right").index(self.style.align)/2)
 
+    def _vertical_axis(self, height, fill_y):
+        return _axis("match_parent" if fill_y else self.style.height, height,
+                     (self.padding.top, self.padding.bottom),
+                     (self.margin.top, self.margin.bottom),
+                     ("top", "center", "bottom").index(self.style.vertical_align)/2)
+
     def measure(self, width=None, height=None, *, fill_x=False, fill_y=False, **options):
         """测量含外边距的盒子。额外参数只传给此轮的 content，不写入组件。"""
-        style = self.style
         horizontal = self._horizontal_axis(width, fill_x)
-        vertical = _axis("match_parent" if fill_y else style.height, height,
-                         (self.padding.top, self.padding.bottom),
-                         (self.margin.top, self.margin.bottom),
-                         ("top", "center", "bottom").index(style.vertical_align)/2)
+        vertical = self._vertical_axis(height, fill_y)
         if horizontal.limit == 0 or vertical.limit == 0:
             content = Box(0, 0, lambda *_: None)
         else:
