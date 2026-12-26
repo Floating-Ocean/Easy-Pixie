@@ -29,8 +29,7 @@ def _get_font(font_path: str) -> pixie.Font:
 
 def _new_font(weight, size, path=None, color=(0, 0, 0, 255)):
     """仅缓存字形。每次测量使用独立的字号和颜色。"""
-    path = path or os.path.join(os.path.dirname(__file__), "data", "na1co-sans", "ttf",
-                                f"Na1coSans-{_WEIGHTS[weight]}.ttf")
+    path = path or get_default_font_path(weight)
     font = _get_font(path)
     font.size = size
     font.paint.color = decode_color_object(color)
@@ -48,6 +47,24 @@ def clear_font_cache(font_path: str | None = None):
         _FONT_CACHE.clear()
     else:
         _FONT_CACHE.pop(font_path, None)
+
+
+def get_default_font_path(font_weight: str) -> str:
+    """
+    获取默认字体的绝对路径
+    :param font_weight: 字重 (必需, 可选: "L", "R", "M", "B", "H")
+    :return: 字体路径
+    """
+    if font_weight not in _WEIGHTS:
+        raise ValueError('font_weight must be "L", "R", "M", "B", "H"')
+
+    return os.path.join(
+        os.path.dirname(__file__),
+        "data",
+        "na1co-sans",
+        "ttf",
+        f'Na1coSans-{_WEIGHTS[font_weight]}.ttf'
+    )
 
 
 class StyledString:
