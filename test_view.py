@@ -43,6 +43,16 @@ class TestText(unittest.TestCase):
                       '<Spacer width="10"/></Row>')
         self.assertEqual([row.measure(w).width for w in (60, 30, 20)], [40, 30, 24])
 
+    def test_fractional_floor(self):
+        """最后一个正权重项拿到剩余像素，即使末尾有零权重项。"""
+        row = inflate("""<Row width="14" roundMode="floor">
+            <Spacer weight="0.7" height="2" background="#ff0000"/>
+            <Spacer width="2" height="2" background="#0000ff"/>
+        </Row>""")
+        image = row.render()
+        self.assertEqual(image.get_color(11, 0).r, 1)
+        self.assertEqual(image.get_color(13, 0).b, 1)
+
     def test_weighted_gap(self):
         """固定组件挤满空间时先收窄间距再分配余宽。"""
         row = inflate("""<Row gap="20" minGap="4" width="100">

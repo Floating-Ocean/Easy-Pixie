@@ -5,13 +5,27 @@ from unittest.mock import patch
 
 import pixie
 
-from easy_pixie import Box, Row, View, inflate
+from easy_pixie import Box, Image, Row, Text, View, inflate
 from easy_pixie.lines import Line
 from easy_pixie.view import font_baseline
 
 
 class BaselineTests(unittest.TestCase):
     """以实际绘制坐标验证首行对齐"""
+
+    def test_fixed_baseline_after_shrink(self):
+        """图片缩小后才获得宽度的大字参与最终基线计算。"""
+        icon = Image(pixie.Image(160, 160), height="match_parent")
+        large = Text("A", size=32, weight=1, line_height="font")
+        small = Text("B", width=30, size=12, line_height="font")
+        row = Row(icon, large, small, width=160, height=48, vertical_align="baseline")
+        box = row.measure()
+        self.assertEqual(box.baseline, large.measure(82).baseline)
+        with patch.object(Line, "draw", autospec=True) as draw:
+            box.draw(pixie.Image(160, 48))
+        for call in draw.call_args_list:
+            self.assertGreaterEqual(call.args[3], 0)
+            self.assertEqual(call.args[3]+font_baseline(call.args[0].font), box.baseline)
 
     def test_draw_offset(self):
         """绘制偏移不参与相邻文字的基线计算。"""

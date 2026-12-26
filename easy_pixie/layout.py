@@ -15,9 +15,10 @@ def _shares(total, weights, rounding=round):
     """按累计比例取整，避免余数在最后一列形成空隙"""
     amount = sum(weights)
     used = previous = 0
-    for weight in weights:
+    last = max(i for i, weight in enumerate(weights) if weight)
+    for i, weight in enumerate(weights):
         used += weight
-        edge = rounding(total * used / amount)
+        edge = total if i >= last else rounding(total * used / amount)
         yield edge - previous
         previous = edge
 
@@ -135,7 +136,7 @@ class _Linear(ViewGroup):
                 natural = self._stretch_boxes(boxes, horizontal, height, baseline)
                 needed, guide = self._cross_size(boxes, vertical)
                 needed = max(needed, natural)
-                if vertical.size is not None or (needed <= size and guide == baseline):
+                if guide == baseline and (vertical.size is not None or needed <= size):
                     break
                 size, baseline = max(size, needed), guide
         return boxes, size, baseline
