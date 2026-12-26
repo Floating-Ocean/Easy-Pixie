@@ -49,6 +49,31 @@ class TestConstraints(unittest.TestCase):
         self.assertLess(line.font.size, 30)
         self.assertGreaterEqual(line.font.size, 10)
 
+    def test_column_minimum_weight(self):
+        """最小高度仅给权重项追加自然高度以上的空间。"""
+        for minimum, total in ((100, 100), (30, 40)):
+            column = inflate(f"""<Column minHeight="{minimum}" padding="2" gap="6">
+                <Spacer height="10" weight="1"/>
+                <Spacer width="10" height="20" background="#ff0000"/>
+            </Column>""")
+            image = column.render()
+            self.assertEqual(image.height, total)
+            self.assertTrue(image.get_color(2, total-3).r)
+            self.assertFalse(image.get_color(2, total-23).a)
+
+    def test_middle_paragraphs(self):
+        """最后一行可容纳剩余段落时合并，超宽时保留结尾。"""
+        for width, expected in ((160, "乙 丙"), (48, "…丙")):
+            with patch.object(Line, "draw", autospec=True) as draw:
+                Text("甲\n乙\n丙", max_lines=2, overflow="middle").render(width)
+            self.assertEqual(draw.call_args.args[0].text, expected)
+
+    def test_chart_single_zero(self):
+        """非空图表也在基线上标记单点零值。"""
+        chart = Chart({"A": [5], "B": [0]}, colors=["#f00", "#0f0"], legend=False)
+        image = chart.render(160, 120)
+        self.assertEqual(image.get_color(80, 91).g, 1)
+
     def test_chart_ticks(self):
         """补出的最后一个刻度不覆盖前一个标签。"""
         chart = Chart({"a": [1, 2, 3, 4]}, labels=["测试标签"]*4, legend=False)

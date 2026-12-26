@@ -199,6 +199,20 @@ class Column(_Linear):
     """竖排，weight 按比例分配剩余高度"""
     vertical = True
 
+    def _boxes(self, horizontal, vertical):
+        boxes = super()._boxes(horizontal, vertical)
+        if vertical.limit is not None or not self.style.min_height:
+            return boxes
+        weights = [child.style.weight for child in self.children]
+        used = sum(box.height for box in boxes) + self.gap * (len(boxes)-1)
+        extra = self.style.min_height - vertical.extra - used
+        if extra > 0 and any(weights):
+            for i, share in enumerate(_shares(extra, weights, self.round_side)):
+                if share:
+                    height = boxes[i].height + share
+                    boxes[i] = self.children[i].measure(horizontal.limit, height, fill_y=True)
+        return boxes
+
 
 class Stack(ViewGroup):
     """按声明顺序叠放，后声明的组件在上层"""

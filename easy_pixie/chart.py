@@ -118,7 +118,7 @@ class Chart(View):
                         _area(image, points, color, bottom, curve)
                     image.stroke_path(curve, paint(color),
                                       stroke_width=self.chart.stroke_width)
-                if not highest:
+                if not highest and len(points) > 1:
                     continue
                 mark = pixie.Path()
                 mark.circle(*points[values.index(highest)], self.chart.stroke_width+1)

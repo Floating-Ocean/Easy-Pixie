@@ -97,15 +97,20 @@ def _break_at(font, part, width, start):
     return end
 
 
-def split_lines(font, text, width, max_lines=None, *, ellipsis=False):
+def split_lines(font, text, width, max_lines=None, *, overflow="wrap"):
     """保留显式换行，在宽度允许时将连续的西文单词整体换行"""
     parts = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     for index, part in enumerate(parts):
         start = 0
         while True:
             if max_lines == 1:
-                suffix = "…" if ellipsis and index + 1 < len(parts) else ""
-                yield part[start:] + suffix, True
+                last = part[start:]
+                if index + 1 < len(parts):
+                    if overflow == "middle":
+                        last = " ".join([last, *parts[index+1:]])
+                    elif overflow == "ellipsis":
+                        last += "…"
+                yield last, True
                 return
             if max_lines is not None:
                 max_lines -= 1
@@ -125,8 +130,9 @@ def split_lines(font, text, width, max_lines=None, *, ellipsis=False):
 
 def wrap(font, text, width, max_lines=None, middle_ellipsis=False, **options):
     """给超宽字符留出行高，在行数受限时省略尾部"""
-    for value, overflow in split_lines(font, text, width, max_lines, **options):
-        if overflow:
+    mode = "middle" if middle_ellipsis else "ellipsis" if options.get("ellipsis") else "wrap"
+    for value, needs_fit in split_lines(font, text, width, max_lines, overflow=mode):
+        if needs_fit:
             yield fit(font, value, width, middle_ellipsis=middle_ellipsis)
         else:
             yield Line(value, font)
