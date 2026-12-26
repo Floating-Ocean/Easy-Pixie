@@ -171,6 +171,9 @@ class TextBlock(StyledString):
         factor = style.pop("factor", 0)
         if isinstance(text, (list, tuple)):
             items = wrap_items(self.font, text, self.max_width, separator)
+            if budget and len(items) > budget and style.get("ellipsis"):
+                last = items[budget-1].removesuffix("…") + "…"
+                items[budget-1] = fit(self.font, last, self.max_width).text
             self.lines = tuple(Line(value, self.font) for value in items[:budget])
         else:
             if budget == 1:

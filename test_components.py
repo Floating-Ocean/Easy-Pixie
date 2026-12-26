@@ -2,6 +2,8 @@
 
 import unittest
 
+import pixie
+
 from easy_pixie import inflate
 
 
@@ -69,6 +71,29 @@ class TestComponents(unittest.TestCase):
                         {"data": [(10, 0), (1, 0)]}).render()
         self.assertEqual(image.get_color(15, 9).a, 0)
         self.assertEqual(image.get_color(15, 10).r, 1)
+
+    def test_empty_layer_clips(self):
+        """零高图层也不能在相邻行绘制。"""
+        image = inflate("""<Column width="20">
+            <Spacer height="10"/>
+            <Layer width="20"><Marker dot="4" color="#ff0000" x="5"/></Layer>
+            <Spacer height="10"/>
+        </Column>""").render()
+        self.assertEqual(image.height, 20)
+        self.assertEqual(image.get_color(5, 10).a, 0)
+
+    def test_bars_snapshot(self):
+        """复用测量盒时不读取已变更的数据。"""
+        values = [[1, 0]]
+        view = inflate('<Bars id="v" width="20" height="20" colors="#ff0000 #0000ff"/>',
+                       {"v": values})
+        box = view.measure()
+        values[0][1] = 1
+        values.append([1, 0])
+        image = pixie.Image(40, 20)
+        box.draw(image)
+        self.assertEqual(image.get_color(5, 5).r, 1)
+        self.assertEqual(image.get_color(30, 5).a, 0)
 
     def test_bars(self):
         """覆盖以单列高度为基准，空列不绘制"""

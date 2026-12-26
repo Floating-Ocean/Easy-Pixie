@@ -36,6 +36,11 @@ def _attributes(cls):
     return parsers
 
 
+@lru_cache(maxsize=256)
+def _python_name(name):
+    return re.sub(r"([A-Z])", r"_\1", name).lower()
+
+
 def _parse(cls, options):
     parsers = (_attributes(cls) if isinstance(cls, type)
                else getattr(cls, "xml_attributes", View.xml_attributes))
@@ -73,8 +78,7 @@ class _Node:  # pylint: disable=too-many-instance-attributes
         self.literals, self.refs = {}, {}
         if element.text and element.text.strip():
             self.literals["text"] = _Literal(element.text.strip())
-        for name, value in attrs.items():
-            key = re.sub(r"([A-Z])", r"_\1", name).lower()
+        for key, value in attrs.items():
             if value.startswith("@"):
                 self.refs[key] = value[1:].split(".")
             else:
@@ -82,7 +86,7 @@ class _Node:  # pylint: disable=too-many-instance-attributes
         # 内置组件在加载时校验。单次绑定可替换组件，仍需保留原始参数。
         self.static = self.literals
         if self.tag in _VIEWS:
-            self.static = self.literals.copy()
+            self.static = {_python_name(k): v for k, v in self.literals.items()}
             _parse(_VIEWS[self.tag], self.static)
 
     def expand(self, data, views):
@@ -119,14 +123,19 @@ class _Node:  # pylint: disable=too-many-instance-attributes
         cls = views.get(self.tag)
         if cls is None:
             raise ValueError(f"未知组件 {self.tag}")
-        options = (self.static if cls is _VIEWS.get(self.tag) else self.literals).copy()
+        if isinstance(cls, _Node):
+            options = self.literals.copy()
+            options.update({k: _lookup(data, path) for k, path in self.refs.items()})
+            if self.children:
+                raise ValueError(f"{self.tag} 不支持子组件")
+            return cls.build(options, views)
+        options = (self.static.copy() if cls is _VIEWS.get(self.tag) else
+                   {_python_name(k): v for k, v in self.literals.items()})
         for key, path in self.refs.items():
-            options[key] = _lookup(data, path)
+            options[_python_name(key)] = _lookup(data, path)
         container = getattr(cls, "accepts_children", False)
         if self.children and not container:
             raise ValueError(f"{self.tag} 不支持子组件")
-        if isinstance(cls, _Node):
-            return cls.build(options, views)
         if getattr(cls, "uses_font_family", False) and "custom_font_path" not in options:
             options.setdefault("font_family", views.get(FontFamily))
         if self.key and not container:

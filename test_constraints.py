@@ -37,6 +37,13 @@ class TestConstraints(unittest.TestCase):
                 Text(text, max_lines=2, overflow="ellipsis", line_height="em").render(160)
                 self.assertEqual([c.args[0].text for c in draw.call_args_list], ["甲", last])
 
+    def test_list_ellipsis(self):
+        """条目超过可见行数时省略，恰好放下时保留末项。"""
+        for items, expected in ((["甲", "乙", "丙"], "甲…"), (["甲"], "甲")):
+            with patch.object(Line, "draw", autospec=True) as draw:
+                Text(items, size=24, overflow="ellipsis").render(48)
+            self.assertEqual(draw.call_args.args[0].text, expected)
+
     def test_zero_width(self):
         """零宽文字不占高度也不越过相邻列"""
         for maximum in ('', 'maxWidth="180"'):

@@ -2,6 +2,7 @@
 
 import unittest
 from collections import UserDict
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
@@ -405,7 +406,11 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(render(transparent), render(transparent, area=False))
 
     def test_chart(self):
-        """折线、渐变与柱状共用数据，覆盖单点与全零"""
+        """折线、渐变与柱状共用数据，覆盖混合数值、单点与全零"""
+        expected = pixels(Chart({"A": [1, 2]}).render())
+        for values in ([Decimal("1"), Decimal("2")], [Decimal("1"), 2.0]):
+            self.assertEqual(pixels(Chart({"A": values}).render()), expected)
+
         data = {"提交": [1, 5, 2], "通过": [0, 4, 1]}
         view = inflate('<Chart id="hourly" labels="00 12 23"/>', {"hourly": data})
         image = view.render(200, 120)

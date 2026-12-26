@@ -79,6 +79,16 @@ class TestXmlComponents(unittest.TestCase):
         self.assertEqual(row.margin, (1, 2, 3, 4))
         self.assertEqual([child.value for child in row.children], [7, "007", "007"])
 
+    def test_component_camel_case(self):
+        """模板参数沿用 XML 名称，传到 Python 时再转换。"""
+        views = Views("""<Views>
+            <Component name="Badge"><Text id="displayName" maxLines="@lineCount"/></Component>
+            <View name="Demo"><Badge displayName="@user.name" lineCount="2"/></View>
+        </Views>""")
+        label = views.inflate("Demo", {"user": {"name": "Alice"}})
+        self.assertEqual(label.value, "Alice")
+        self.assertEqual(label.options["max_lines"], 2)
+
     def test_bindings_are_per_call(self):
         """已缓存的语法树可再次绑定同名但构造方式不同的组件"""
         xml = '<Field size="small" width="12"/>'

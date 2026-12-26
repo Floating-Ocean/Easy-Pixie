@@ -23,6 +23,14 @@ class _Style(NamedTuple):
     empty_text: str = "暂无数据"
 
 
+def _ratio(value, peak):
+    try:
+        return float(value / peak)
+    except TypeError:
+        # Decimal 与 float 不能直接相除。
+        return float(value) / float(peak)
+
+
 def _curve(points, smooth):
     path = pixie.Path()
     x, y = points[0]
@@ -89,7 +97,8 @@ class Chart(View):
         bars = self.kind == "bar"
         step = width / max(1, count if bars else count-1)
         x = step/2 if bars or count == 1 else 0
-        return [(6 + x + i*step, bottom - v/peak*(bottom-8)) for i, v in enumerate(values)]
+        return [(6 + x + i*step, bottom - _ratio(v, peak)*(bottom-8))
+                for i, v in enumerate(values)]
 
     def _plot(self, image, width, bottom, peak):
         for i, values in enumerate(self.series.values()):
@@ -181,14 +190,15 @@ class Bars(View):
 
     def content(self, horizontal, vertical):
         width, height = horizontal.limit or 0, vertical.size or 0
-        peak = max((value for value, _ in self.values), default=0)
-        step = width / max(1, len(self.values))
+        values = tuple((value, fraction) for value, fraction in self.values)
+        peak = max((value for value, _ in values), default=0)
+        step = width / max(1, len(values))
 
         def draw(image, x, y):
             if not peak:
                 return
             painter = Painter(image)
-            for index, (value, fraction) in enumerate(self.values):
+            for index, (value, fraction) in enumerate(values):
                 if not value:
                     continue
                 size = min(height, max(self.minimum, round(height * value / peak)))
