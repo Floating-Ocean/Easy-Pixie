@@ -147,14 +147,23 @@ class ProgressRow(Row):
         if track is None:
             return super().content(horizontal, vertical)
         positions = self._labels(horizontal.limit, vertical.size, tail, track, tail_gap)
-        height = max(track.height, *(box.height for box, _, _ in positions))
-        if vertical.size is None:
-            height = max(height, self.style.min_height - vertical.extra)
-            for i, (child, (box, x, y)) in enumerate(zip(self.children, positions)):
-                if child.style.height == "match_parent":
-                    positions[i] = (child.measure(box.width, height, fill_x=True), x, y)
+        # 轨道与普通标签作为一组对齐，拉伸标签填满整行
+        stretch = {i for i, child in enumerate(self.children)
+                   if child.style.height == "match_parent"}
+        heights = [box.height for box, _, _ in positions]
+        natural = max([track.height] + [h for i, h in enumerate(heights) if i not in stretch])
+        height = natural
+        if stretch:
+            height = vertical.size
+            if height is None:
+                height = self._stretch_height(vertical, max(natural, *heights))
+        offset = round((height - natural) * vertical.factor)
+        for i, (box, x, _) in enumerate(positions):
+            if i in stretch and vertical.size is None:
+                box = self.children[i].measure(box.width, height, fill_x=True)
+            positions[i] = (box, x, 0 if i in stretch else offset)
         # 虚线放在标签下方，实心渐变覆盖标签底部。
-        positions.insert(0 if self.dashed else len(positions), (track, 0, 0))
+        positions.insert(0 if self.dashed else len(positions), (track, 0, offset))
         return Box.group(horizontal.limit, height, positions)
 
 

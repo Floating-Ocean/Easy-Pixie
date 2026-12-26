@@ -34,6 +34,13 @@ class ViewGroup(View, ABC):
         self.children = children
         self.gap = gap
 
+    def _stretch_height(self, vertical, natural):
+        """仅有拉伸子项时才在组内分配最小高度，否则由外盒对齐整组"""
+        if vertical.size is None and self.style.min_height and any(
+                child.style.height == "match_parent" for child in self.children):
+            return max(natural, self.style.min_height - vertical.extra)
+        return natural
+
 
 class _Linear(ViewGroup):
     vertical = False
@@ -78,6 +85,8 @@ class _Linear(ViewGroup):
         size = max((b.width if self.vertical else b.height for b in boxes), default=0)
         if baseline is not None:
             size = max(b.height + b.baseline_shift(baseline) + b.extra_descent for b in boxes)
+        if not self.vertical:
+            size = self._stretch_height(vertical, size)
         positions = []
         for i, box in enumerate(boxes):
             if not self.vertical and self.children[i].style.height == "match_parent":
@@ -144,8 +153,13 @@ class Stack(ViewGroup):
 
     def content(self, horizontal, vertical):
         boxes = [v.measure(horizontal.limit, vertical.size) for v in self.children]
-        width = max((b.width for b in boxes), default=0)
         height = max((b.height for b in boxes), default=0)
+        height = self._stretch_height(vertical, height)
+        if vertical.size is None:
+            for i, child in enumerate(self.children):
+                if child.style.height == "match_parent" and boxes[i].height != height:
+                    boxes[i] = child.measure(horizontal.limit, height)
+        width = max((b.width for b in boxes), default=0)
         return Box.group(width, height, [
             (b, round((width-b.width)*horizontal.factor), round((height-b.height)*vertical.factor))
             for b in boxes

@@ -6,7 +6,8 @@ from unittest.mock import patch
 import pixie
 
 from easy_pixie import (
-    Axis, Box, FontFamily, ProgressGrid, ProgressRow, Spacer, StyledString, Text, UniformGrid,
+    Axis, Box, FontFamily, ProgressGrid, ProgressRow, Row, Spacer, Stack, StyledString,
+    Text, UniformGrid,
     ViewGroup, inflate, measure_text_groups,
 )
 
@@ -113,6 +114,41 @@ class TestComposition(unittest.TestCase):
                     self.assertEqual(image.get_color(x, 1).a, 0)
                     self.assertEqual(image.get_color(x, expected+1).a, 1)
                     self.assertEqual(image.get_color(x, expected+2).a, 0)
+
+    def test_progress_vertical_alignment(self):
+        """固定高度和最小高度下，轨道与普通标签一起移动，拉伸标签填满内框"""
+        for key in ("height", "min_height"):
+            for align, offset in (("top", 0), ("center", 10), ("bottom", 20)):
+                for stretch in (False, True):
+                    with self.subTest(key=key, align=align, stretch=stretch):
+                        labels = [Spacer(width=6, height=10, background="#0000ff")]
+                        if stretch:
+                            labels.insert(0, Spacer(width=6, height="match_parent",
+                                                    background="#00ff00"))
+                        row = ProgressRow(*labels, padding=2, fraction=1, colors=["#ff0000"],
+                                          vertical_align=align, **{key: 34})
+                        image = progress(row).render()
+                        self.assertEqual(image.height, 34)
+                        for x, start in ((65, 2), (30, 4)):
+                            pixels = [y for y in range(34) if image.get_color(x, y).a]
+                            self.assertEqual(pixels, list(range(start+offset, 12+offset)))
+                        if stretch:
+                            self.assertEqual(image.get_color(3, 2).a, 1)
+                            self.assertEqual(image.get_color(3, 31).a, 1)
+
+    def test_stretch_with_minimum_height(self):
+        """横排与叠放的拉伸子项填满最小高度，普通子项仍按底边对齐"""
+        for container in (Row, Stack):
+            with self.subTest(container=container):
+                view = container(Spacer(width=8, height="match_parent", background="#00ff00"),
+                                 Spacer(width=4, height=10, background="#0000ff"),
+                                 min_height=34, padding=2, vertical_align="bottom")
+                image = view.render()
+                self.assertEqual(image.get_color(8, 2).g, 1)
+                self.assertEqual(image.get_color(8, 31).g, 1)
+                x = 11 if container is Row else 3
+                self.assertEqual(image.get_color(x, 21).b, 0)
+                self.assertEqual(image.get_color(x, 22).b, 1)
 
     def test_progress_range(self):
         """极端比例仍给尾部留出空间，非法参数在绘图前报错。"""
