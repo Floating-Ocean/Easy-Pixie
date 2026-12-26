@@ -69,7 +69,8 @@ class Layer(Stack):
 
         def draw(image, x, y):
             layer = pixie.Image(width, height)
-            items.draw(layer)
+            items.draw(layer, round((width - items.width) * horizontal.factor),
+                       round((height - items.height) * vertical.factor))
             image.draw(layer, pixie.translate(x, y))
 
         return Box(width, height, draw)

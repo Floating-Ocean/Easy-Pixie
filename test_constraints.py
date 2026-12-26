@@ -12,6 +12,31 @@ from easy_pixie.lines import Line
 class TestConstraints(unittest.TestCase):
     """检查实际绘制和两轮测量"""
 
+    def test_stretch_width(self):
+        """拉伸高度时，百分比仍以原始可用宽度计算。"""
+        for options in ({}, {"equal": True}, {"vertical_align": "baseline"}):
+            label = Text("ABC", size=24, max_width="50%", max_lines=1, height="match_parent")
+            with self.subTest(options=options), patch.object(Line, "draw", autospec=True) as draw:
+                Row(label, width=200, min_height=40, **options).render()
+                self.assertEqual(draw.call_args.args[0].text, "ABC")
+
+    def test_layer_alignment(self):
+        """固定图层在内边距以内对齐内容。"""
+        image = inflate("""<Layer width="100" height="100" padding="2"
+                            align="right" verticalAlign="bottom">
+            <Spacer width="10" height="10" background="#ff0000"/>
+        </Layer>""").render()
+        self.assertEqual(image.get_color(2, 2).a, 0)
+        self.assertEqual(image.get_color(88, 88).r, 1)
+        self.assertEqual(image.get_color(98, 98).a, 0)
+
+    def test_explicit_line_ellipsis(self):
+        """最后可见行即使能放下，也应提示有隐藏段落。"""
+        for text, last in (("甲\n乙\n丙", "乙…"), ("甲\n乙", "乙"), ("甲\r\n\r\n丙", "…")):
+            with self.subTest(text=text), patch.object(Line, "draw", autospec=True) as draw:
+                Text(text, max_lines=2, overflow="ellipsis", line_height="em").render(160)
+                self.assertEqual([c.args[0].text for c in draw.call_args_list], ["甲", last])
+
     def test_zero_width(self):
         """零宽文字不占高度也不越过相邻列"""
         for maximum in ('', 'maxWidth="180"'):

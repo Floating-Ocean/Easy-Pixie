@@ -137,10 +137,11 @@ class ProgressRow(Row):
         dx = 0
         for index, label in enumerate(self.children[:-1]):
             gap = self.gap if index < len(self.children)-2 else 0
-            box = label.measure(max(0, space-dx-gap), height)
-            positions.append((box, dx, 0))
+            available = max(0, space-dx-gap)
+            box = label.measure(available, height)
+            positions.append((box, dx, available))
             dx += box.width + gap
-        positions.append((tail, min(end, max(track.width, dx)+tail_gap), 0))
+        positions.append((tail, min(end, max(track.width, dx)+tail_gap), width))
         return positions
 
     def content(self, horizontal, vertical, *, tail=None, track=None, tail_gap=0):
@@ -157,11 +158,16 @@ class ProgressRow(Row):
             height = vertical.size
             if height is None:
                 height = self._stretch_height(vertical, max(natural, *heights))
+
+        def place(i, box, x, available):
+            if i in stretch:
+                if vertical.size is None:
+                    box = self.children[i].measure(available, height)
+                return box, x, 0
+            return box, x, offset
+
         offset = round((height - natural) * vertical.factor)
-        for i, (box, x, _) in enumerate(positions):
-            if i in stretch and vertical.size is None:
-                box = self.children[i].measure(box.width, height, fill_x=True)
-            positions[i] = (box, x, 0 if i in stretch else offset)
+        positions = [place(i, *entry) for i, entry in enumerate(positions)]
         # 虚线放在标签下方，实心渐变覆盖标签底部。
         positions.insert(0 if self.dashed else len(positions), (track, 0, offset))
         return Box.group(horizontal.limit, height, positions)

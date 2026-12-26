@@ -43,6 +43,7 @@ class ViewGroup(View, ABC):
 
 
 class _Linear(ViewGroup):
+    equal = False
     vertical = False
     align_baseline = False
     min_gap = None
@@ -51,6 +52,11 @@ class _Linear(ViewGroup):
         super().__init__(*children, **style)
         self.justify = justify
         self.round_side = {"nearest": round, "floor": floor}[round_mode]
+
+    def _stretch_child(self, child, box, horizontal, height):
+        if horizontal.limit is not None and (self.equal or child.style.weight):
+            return child.measure(box.width, height, fill_x=True)
+        return child.measure(horizontal.limit, height)
 
     def _boxes(self, horizontal, vertical):
         main = vertical if self.vertical else horizontal
@@ -93,7 +99,7 @@ class _Linear(ViewGroup):
                 if self.align_baseline or vertical.size is None:
                     height = size if vertical.size is None else vertical.size
                     height -= box.baseline_shift(baseline)
-                    box = self.children[i].measure(box.width, height, fill_x=True)
+                    box = self._stretch_child(self.children[i], box, horizontal, height)
             if self.vertical:
                 side = self.round_side((size - box.width) * horizontal.factor)
                 positions.append((box, side, round(offset)))

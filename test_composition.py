@@ -99,6 +99,18 @@ class TestComposition(unittest.TestCase):
             self.assertEqual(image.get_color(x+47, y).r, 0)
             self.assertEqual(image.get_color(x+50, y).b, 1)
 
+    def test_progress_stretch_width(self):
+        """标签和尾部拉伸后仍按首次分配的空间计算百分比。"""
+        for index in (0, 1):
+            label = Text("ABC", height="match_parent", max_width="50%", max_lines=1)
+            children = [Spacer(width=10, height=40)]
+            children.insert(index, label)
+            row = ProgressRow(*children, fraction=0, colors=["#ff0000"])
+            with self.subTest(index=index), patch.object(
+                    label, "measure", wraps=label.measure) as spy:
+                progress(row, width=200).render()
+                self.assertEqual(spy.call_args.args[0], spy.call_args_list[0].args[0])
+
     def test_progress_match_parent_height(self):
         """固定行和自适应行都要让标签与尾部填满内边距之间的空间。"""
         for height, middle, expected in ((24, 6, 20), (None, 18, 18), (None, 4, 10)):

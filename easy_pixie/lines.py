@@ -97,13 +97,15 @@ def _break_at(font, part, width, start):
     return end
 
 
-def split_lines(font, text, width, max_lines=None):
+def split_lines(font, text, width, max_lines=None, *, ellipsis=False):
     """保留显式换行，在宽度允许时将连续的西文单词整体换行"""
-    for part in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+    parts = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for index, part in enumerate(parts):
         start = 0
         while True:
             if max_lines == 1:
-                yield part[start:], True
+                suffix = "…" if ellipsis and index + 1 < len(parts) else ""
+                yield part[start:] + suffix, True
                 return
             if max_lines is not None:
                 max_lines -= 1
@@ -121,9 +123,9 @@ def split_lines(font, text, width, max_lines=None):
                 break
 
 
-def wrap(font, text, width, max_lines=None, middle_ellipsis=False):
+def wrap(font, text, width, max_lines=None, middle_ellipsis=False, **options):
     """给超宽字符留出行高，在行数受限时省略尾部"""
-    for value, overflow in split_lines(font, text, width, max_lines):
+    for value, overflow in split_lines(font, text, width, max_lines, **options):
         if overflow:
             yield fit(font, value, width, middle_ellipsis=middle_ellipsis)
         else:
@@ -175,7 +177,8 @@ class TextBlock(StyledString):
                 text = " ".join(text.split())
             if minimum:
                 fit(self.font, text, self.max_width, number=True, min_size=minimum)
-            self.lines = tuple(wrap(self.font, text, self.max_width, budget, middle))
+            self.lines = tuple(wrap(self.font, text, self.max_width, budget, middle,
+                                    ellipsis=style.pop("ellipsis", False)))
         self.content = "\n".join(row.text for row in self.lines)
         step = size if spacing == "em" else self.font.default_line_height()
         self.line_height = (spacing if isinstance(spacing, int)

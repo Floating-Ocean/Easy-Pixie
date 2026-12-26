@@ -379,6 +379,7 @@ class Text(View):
             "ink_align": style.pop("ink_align", None),
             "separator": style.pop("separator", " "),
             "max_lines": budget,
+            "ellipsis": overflow == "ellipsis",
             "middle_ellipsis": overflow == "middle",
         }
         super().__init__(**style)
