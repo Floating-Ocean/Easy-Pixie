@@ -1,0 +1,176 @@
+"""自定义容器与内置容器共用测量、绘图和 XML 入口。"""
+
+import unittest
+from unittest.mock import patch
+
+import pixie
+
+from easy_pixie import (
+    Axis, Box, FontFamily, ProgressGrid, ProgressRow, Row, Spacer, Stack, StyledString,
+    Text, UniformGrid,
+    ViewGroup, inflate, measure_text_groups,
+)
+
+
+class Cascade(ViewGroup):
+    """每个子项在上一项的基础上向右下偏移。"""
+
+    def content(self, horizontal: Axis, vertical: Axis, *, step=None):
+        step = self.gap if step is None else step
+        positions = []
+        width = height = 0
+        for i, child in enumerate(self.children):
+            offset = i * step
+            limit = None if horizontal.limit is None else max(0, horizontal.limit - offset)
+            box = child.measure(limit)
+            positions.append((box, offset, offset))
+            width = max(width, offset + box.width)
+            height = max(height, offset + box.height)
+        return Box.group(width, height, iter(positions))
+
+
+def progress(*children, width=70, **options):
+    """控制条高、顶部和间隔，便于验证行的真实内容边界。"""
+    return ProgressGrid(*children, columns=1, column_width=width, gap=4,
+                        bar_min=0, bar_max=80, bar_top=2, bar_height=8,
+                        dash_length=6, dash_gap=3, **options)
+
+
+class TestComposition(unittest.TestCase):
+    """父级只为当前测量分配空间，绘制可重复且与下一次测量无关。"""
+
+    def test_custom_container_reuses_boxes(self):
+        """可复用生成器组合的测量结果，并保留容器自己的边距。"""
+        tree = inflate("""<Cascade padding="2" gap="6">
+            <Spacer width="8" height="8" background="#ff0000"/>
+            <Spacer width="match_parent" height="8" background="#0000ff"/>
+        </Cascade>""", components={"Cascade": Cascade})
+        first = tree.measure(24, step=4)
+        second = tree.measure(24)
+        self.assertEqual((first.width, first.height, second.height), (24, 16, 18))
+        image = pixie.Image(48, 16)
+        for x in (0, 24):
+            self.assertEqual(first.draw(image, x), 16)
+            self.assertEqual(image.get_color(x+2, 2).r, 1)
+            self.assertEqual(image.get_color(x+6, 6).b, 1)
+            self.assertEqual(image.get_color(x+21, 13).b, 1)
+            self.assertEqual(image.get_color(x+22, 13).a, 0)
+
+    def test_group_measurements_are_local(self):
+        """分组字号在嵌套网格、失败重试和独立测量时互不影响。"""
+        small = Text("123456", size=32, size_group="a", min_size=8, line_height="font")
+        large = Text("A", size=32, size_group="a", min_size=8, line_height="font")
+        grid = UniformGrid(small, columns=1)
+        normal = large.measure(70).height
+        nested, other = measure_text_groups(lambda: (grid.measure(70), large.measure(70)))
+        self.assertLess(nested.height, normal)
+        self.assertEqual(other.height, normal)
+
+        def fail():
+            small.measure(70)
+            raise ValueError
+
+        with self.assertRaises(ValueError):
+            measure_text_groups(fail)
+        self.assertEqual(large.measure(70).height, normal)
+        small_box, large_box = measure_text_groups(lambda: (small.measure(70), large.measure(70)))
+        self.assertEqual(small_box.height, large_box.height)
+        self.assertLess(large_box.height, normal)
+
+    def test_progress_row_style_and_scale(self):
+        """首行控制共享比例，内外边距、背景和高度由行处理。"""
+        tail = Spacer(width=10, height=10, background="#0000ff")
+        row = ProgressRow(tail, fraction=1, colors=["#ff0000"], margin=2, padding=3,
+                          height=36, background="#00ff00")
+        other = ProgressRow(tail, fraction=1, colors=["#ff0000"])
+        self.assertEqual(row.measure(70).height, 40)
+        first = progress(row, other).measure()
+        narrow = progress(row, width=36).render()
+        self.assertEqual((first.width, first.height, narrow.height), (70, 50, 40))
+        self.assertEqual(narrow.get_color(30, 8).b, 1)
+        image = pixie.Image(70, 50)
+        first.draw(image)
+        self.assertEqual(image.get_color(1, 10).a, 0)
+        self.assertEqual(image.get_color(2, 10).g, 1)
+        self.assertEqual(image.get_color(60, 10).b, 1)
+        self.assertEqual(image.get_color(60, 38).a, 0)
+        for x, y in ((5, 11), (0, 46)):
+            self.assertEqual(image.get_color(x+44, y).r, 1)
+            self.assertEqual(image.get_color(x+47, y).r, 0)
+            self.assertEqual(image.get_color(x+50, y).b, 1)
+
+    def test_progress_match_parent_height(self):
+        """固定行和自适应行都要让标签与尾部填满内边距之间的空间。"""
+        for height, middle, expected in ((24, 6, 20), (None, 18, 18), (None, 4, 10)):
+            with self.subTest(height=height, middle=middle):
+                row = ProgressRow(
+                    Spacer(width=6, height="match_parent", background="#00ff00"),
+                    Spacer(width="match_parent", height=middle),
+                    Spacer(width=6, height="match_parent", background="#0000ff"),
+                    padding=2, height=height, fraction=0, colors=["#ff0000"])
+                image = progress(row).render()
+                self.assertEqual(image.height, expected + 4)
+                for x in (3, 64):
+                    self.assertEqual(image.get_color(x, 1).a, 0)
+                    self.assertEqual(image.get_color(x, expected+1).a, 1)
+                    self.assertEqual(image.get_color(x, expected+2).a, 0)
+
+    def test_progress_vertical_alignment(self):
+        """固定高度和最小高度下，轨道与普通标签一起移动，拉伸标签填满内框"""
+        for key in ("height", "min_height"):
+            for align, offset in (("top", 0), ("center", 10), ("bottom", 20)):
+                for stretch in (False, True):
+                    with self.subTest(key=key, align=align, stretch=stretch):
+                        labels = [Spacer(width=6, height=10, background="#0000ff")]
+                        if stretch:
+                            labels.insert(0, Spacer(width=6, height="match_parent",
+                                                    background="#00ff00"))
+                        row = ProgressRow(*labels, padding=2, fraction=1, colors=["#ff0000"],
+                                          vertical_align=align, **{key: 34})
+                        image = progress(row).render()
+                        self.assertEqual(image.height, 34)
+                        for x, start in ((65, 2), (30, 4)):
+                            pixels = [y for y in range(34) if image.get_color(x, y).a]
+                            self.assertEqual(pixels, list(range(start+offset, 12+offset)))
+                        if stretch:
+                            self.assertEqual(image.get_color(3, 2).a, 1)
+                            self.assertEqual(image.get_color(3, 31).a, 1)
+
+    def test_stretch_with_minimum_height(self):
+        """横排与叠放的拉伸子项填满最小高度，普通子项仍按底边对齐"""
+        for container in (Row, Stack):
+            with self.subTest(container=container):
+                view = container(Spacer(width=8, height="match_parent", background="#00ff00"),
+                                 Spacer(width=4, height=10, background="#0000ff"),
+                                 min_height=34, padding=2, vertical_align="bottom")
+                image = view.render()
+                self.assertEqual(image.get_color(8, 2).g, 1)
+                self.assertEqual(image.get_color(8, 31).g, 1)
+                x = 11 if container is Row else 3
+                self.assertEqual(image.get_color(x, 21).b, 0)
+                self.assertEqual(image.get_color(x, 22).b, 1)
+
+    def test_progress_range(self):
+        """极端比例仍给尾部留出空间，非法参数在绘图前报错。"""
+        tail = Spacer(width=6, height=10, background="#0000ff")
+        for dashed in (True, False):
+            row = ProgressRow(tail, fraction=2, colors=["#ff0000"], dashed=dashed)
+            image = progress(row, width=20).render()
+            self.assertEqual(image.get_color(19, 6).b, 1)
+            self.assertEqual(image.get_color(12, 6).a, 0)
+        with self.assertRaises(ValueError):
+            ProgressRow(tail, fraction=float("nan"), colors=["#ff0000"])
+        with self.assertRaises(ValueError):
+            ProgressRow(tail, fraction=0.5, colors=[])
+
+    def test_brush_and_text_use_one_layout(self):
+        """新接口不对空字符串做额外排版，旧接口仍可直接使用。"""
+        fonts = FontFamily()
+        with patch("easy_pixie.text.draw_text", side_effect=AssertionError):
+            pen = fonts.brush("M", 20)
+            block = fonts.styled("A", "M", 24)
+            self.assertIsInstance(block, StyledString)
+            self.assertEqual(block.font.typeface.ref, pen.typeface.ref)
+            self.assertEqual(pen.size, 20)
+            self.assertGreater(Text(block).render().height, 0)
+        self.assertEqual(block.height, StyledString("A", "M", 24).height)

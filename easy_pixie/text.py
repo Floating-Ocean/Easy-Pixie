@@ -27,6 +27,15 @@ def _get_font(font_path: str) -> pixie.Font:
     return _FONT_CACHE[font_path].new_font()
 
 
+def _new_font(weight, size, path=None, color=(0, 0, 0, 255)):
+    """仅缓存字形。每次测量使用独立的字号和颜色。"""
+    path = path or get_default_font_path(weight)
+    font = _get_font(path)
+    font.size = size
+    font.paint.color = decode_color_object(color)
+    return font
+
+
 def clear_font_cache(font_path: str | None = None):
     """
     清除字体缓存。
@@ -86,26 +95,20 @@ class StyledString:
             - max_width: 最大宽度 (默认: -1, 指代 _MAX_WIDTH = 1024)
             - custom_font_path: 自定义字体路径, 留空则使用 Na1coSans (默认: None)
         """
-        self.content = content
-
         config = {**self._DEFAULTS, **kwargs}
-
         self.line_multiplier = config["line_multiplier"]
         self.padding_bottom = config["padding_bottom"]
         self.max_width = config["max_width"]
+        if self.max_width == -1:
+            self.max_width = _MAX_WIDTH
+        self.font = _new_font(font_weight, font_size, config["custom_font_path"],
+                              config["font_color"])
+        self.content = content
+        self._layout(**kwargs)
 
-        font_color = decode_color_object(config["font_color"])
-
-        font_path = config["custom_font_path"] or get_default_font_path(font_weight)
-
-        self._init_font(font_path, font_size, font_color)
+    def _layout(self, **_style):
+        """保留直接绘制接口的断行规则，子类可独立计算文字布局。"""
         self.height = draw_text(None, self, 0, 0, draw=False)
-
-    def _init_font(self, font_path: str, font_size: int, font_color: pixie.Color):
-        """初始化字体对象"""
-        self.set_font(font_path)
-        self.font.size = font_size
-        self.font.paint.color = font_color
 
     def __repr__(self) -> str:
         """调试用字符串表示"""
@@ -173,6 +176,57 @@ def calculate_height(strings: list[StyledString | None] | StyledString) -> int:
     return height
 
 
+def _lines(text: StyledString, max_width: int):
+    """按显式换行和可用宽度分行，保留空行"""
+    def _split_long_token(current_line: str) -> list[str]:
+        tokens: list[str] = re.findall(r'\s+\S+|\S+|\s+', current_line)  # 分割为单词，并把空格放在单词前面处理
+        line_width = 0
+        split_tokens = [""]
+        for token in tokens:
+            text_width = _text_size(token, font=text.font)[0]
+            line_width += text_width
+
+            if line_width <= max_width:
+                split_tokens[-1] += token
+            else:
+                if len(split_tokens[-1]) > 0:
+                    split_tokens.append("")  # 将该单词移到下一行
+
+                if len(split_tokens) > 1:
+                    token = token.lstrip()  # 保证除了第一行，每一行开头不是空格
+                    text_width = _text_size(token, font=text.font)[0]
+
+                while token and text_width > max_width:  # 简单的文本分割逻辑，一行塞不下就断开
+                    n = text_width // max_width
+                    cut_pos = max(1, int(len(token) // n))
+                    split_tokens[-1] = token[:cut_pos]
+                    draw_width = _text_size(split_tokens[-1], font=text.font)[0]
+
+                    while draw_width > max_width and cut_pos > 1:  # 微调，保证不溢出
+                        cut_pos -= 1
+                        split_tokens[-1] = token[:cut_pos]
+                        draw_width = _text_size(split_tokens[-1], font=text.font)[0]
+
+                    if draw_width > max_width:
+                        split_tokens[-1] = ""
+                    split_tokens.append("")
+                    token = token[cut_pos:]
+                    text_width -= draw_width
+                    if text_width <= max_width:  # 拆开字偶后，剩余文本的实际宽度可能改变
+                        text_width = _text_size(token, text.font)[0]
+
+                split_tokens[-1] = token
+                line_width = text_width
+
+        return [split for split in split_tokens if len(split) > 0]
+
+    for line in text.content.split("\n"):
+        if line.strip():
+            yield from _split_long_token(line)
+        else:
+            yield ""
+
+
 def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
               draw: bool = True) -> int:
     """
@@ -186,66 +240,18 @@ def draw_text(image: pixie.Image | None, text: StyledString, x: int, y: int,
     :return                 文本基线的高度
     """
 
-    def _draw_token(token_buffer: str, current_offset: int):
-        """绘制单词"""
-        if draw and image:
-            image.fill_text(text.font, token_buffer, pixie.translate(x, y + current_offset))
-
-    def _accumulate_offset() -> int:
-        """获取行高"""
-        _text_height = text.font.layout_bounds("A").y
-        return int(_text_height * text.line_multiplier)
-
-    def _split_long_token(current_line: str) -> list[str]:
-        tokens: list[str] = re.findall(r'\s+\S+|\S+|\s+', current_line)  # 分割为单词，并把空格放在单词前面处理
-        line_width = 0
-        split_tokens = [""]
-        for token in tokens:
-            text_width = _text_size(token, font=text.font)[0]
-            line_width += text_width
-
-            if line_width <= text.max_width:
-                split_tokens[-1] += token
-            else:
-                if len(split_tokens[-1]) > 0:
-                    split_tokens.append("")  # 将该单词移到下一行
-
-                if len(split_tokens) > 1:
-                    token = token.lstrip()  # 保证除了第一行，每一行开头不是空格
-                    text_width = _text_size(token, font=text.font)[0]
-
-                while text_width > text.max_width:  # 简单的文本分割逻辑，一行塞不下就断开
-                    n = text_width // text.max_width
-                    cut_pos = int(len(token) // n)
-                    split_tokens[-1] = token[:cut_pos]
-                    draw_width = _text_size(split_tokens[-1], font=text.font)[0]
-
-                    while draw_width > text.max_width and cut_pos > 0:  # 微调，保证不溢出
-                        cut_pos -= 1
-                        split_tokens[-1] = token[:cut_pos]
-                        draw_width = _text_size(split_tokens[-1], font=text.font)[0]
-
-                    split_tokens.append("")
-                    token = token[cut_pos:]
-                    text_width -= draw_width
-
-                split_tokens[-1] = token
-                line_width = text_width
-
-        return [split for split in split_tokens if len(split) > 0]
-
     if draw and image is None:
         raise RuntimeError('Image should not be None for drawing.')
 
     text.max_width = text.max_width if text.max_width != -1 else _MAX_WIDTH
+    if text.max_width <= 0:
+        return y + text.padding_bottom
     offset = 0
 
-    for line in text.content.split("\n"):
-        if not line.strip():  # 忽略空行
-            offset += _accumulate_offset()
-            continue
-        for current_token in _split_long_token(line):
-            _draw_token(current_token, offset)
-            offset += _accumulate_offset()
+    step = int(text.font.layout_bounds("A").y * text.line_multiplier)
+    for line in _lines(text, text.max_width):
+        if line and draw and image:
+            image.fill_text(text.font, line, pixie.translate(x, y + offset))
+        offset += step
 
     return y + offset + text.padding_bottom
