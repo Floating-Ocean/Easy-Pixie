@@ -53,6 +53,13 @@ class _Linear(ViewGroup):
         self.justify = justify
         self.round_side = {"nearest": round, "floor": floor}[round_mode]
 
+    def _remaining(self, space, used):
+        gaps = max(0, len(self.children)-1)
+        gap = self.gap
+        if self.min_gap is not None and space - used <= gap * gaps:
+            gap = min(gap, self.min_gap)
+        return max(0, space - used - gap * gaps)
+
     def _stretch_boxes(self, boxes, horizontal, height, baseline):
         weights = [child.style.weight for child in self.children]
         distribute = horizontal.limit is not None and not self.equal and any(weights)
@@ -66,7 +73,7 @@ class _Linear(ViewGroup):
                                      _baseline=box.baseline if self.align_baseline else None)
         if distribute:
             used = sum(box.width for box, weight in zip(boxes, weights) if not weight)
-            room = max(0, horizontal.limit - used - self.gap * (len(boxes)-1))
+            room = self._remaining(horizontal.limit, used)
             for i, share in enumerate(_shares(room, weights, self.round_side)):
                 if not weights[i]:
                     continue
@@ -92,7 +99,7 @@ class _Linear(ViewGroup):
         boxes = [None if v.style.weight else v.measure(horizontal.limit, vertical.size)
                  for v in self.children]
         used = sum(b.height if self.vertical else b.width for b in boxes if b)
-        remaining = max(0, space - used - self.gap * (len(boxes)-1))
+        remaining = self._remaining(space, used)
         for i, share in enumerate(_shares(remaining, weights, self.round_side)):
             if weights[i]:
                 view = self.children[i]
@@ -176,7 +183,7 @@ class Row(_Linear):
         if not self.equal or not self.children or horizontal.limit is None:
             return super()._boxes(horizontal, vertical)
         count = len(self.children)
-        space = max(0, horizontal.limit - self.gap * (count-1))
+        space = self._remaining(horizontal.limit, 0)
         # 向下取整保持严格等宽，适用于共享比例尺的相邻图表
         widths = [space // count] * count if self.round_side is floor else _shares(space, [1]*count)
         return [child.measure(width, vertical.size, fill_x=True)

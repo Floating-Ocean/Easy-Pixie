@@ -1,5 +1,6 @@
 """基础布局与 XML 的渲染回归"""
 
+import os
 import unittest
 from collections import UserDict
 from decimal import Decimal
@@ -439,6 +440,20 @@ class TestTemplateResources(unittest.TestCase):
                 inflate(xml)
             with self.assertRaisesRegex(ValueError, "组件内部"):
                 Views(f'<View name="Demo">{xml}</View>')
+
+    def test_relative_template(self):
+        """同名相对路径在不同工作目录下指向不同模板。"""
+        self.addCleanup(template.cache_clear)
+        original = Path.cwd()
+        for width in (3, 7):
+            with TemporaryDirectory() as directory:
+                try:
+                    os.chdir(directory)
+                    xml = f'<View name="Demo"><Spacer width="{width}"/></View>'
+                    Path("team.xml").write_text(xml, encoding="utf-8")
+                    self.assertEqual(template("team.xml").render("Demo", {}).width, width)
+                finally:
+                    os.chdir(original)
 
     def test_refresh_import(self):
         """清除模板缓存后重新读取主文件及导入组件"""

@@ -37,6 +37,17 @@ class TestConstraints(unittest.TestCase):
                 Text(text, max_lines=2, overflow="ellipsis", line_height="em").render(160)
                 self.assertEqual([c.args[0].text for c in draw.call_args_list], ["甲", last])
 
+    def test_list_autosize(self):
+        """缩小字号时按完整条目、后缀和分隔符测量。"""
+        label = Text(["甲乙", ("丙", "丁")], size=30, min_size=10, auto_size=True,
+                     separator="·", max_lines=1)
+        with patch.object(Line, "draw", autospec=True) as draw:
+            label.render(80)
+        line = draw.call_args.args[0]
+        self.assertEqual(line.text, "甲乙·丙丁")
+        self.assertLess(line.font.size, 30)
+        self.assertGreaterEqual(line.font.size, 10)
+
     def test_list_ellipsis(self):
         """条目超过可见行数时省略，恰好放下时保留末项。"""
         for items, expected in ((["甲", "乙", "丙"], "甲…"), (["甲"], "甲")):

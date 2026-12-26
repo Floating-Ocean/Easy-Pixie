@@ -183,7 +183,7 @@ class Bars(View):
 
     def __init__(self, values, *, colors, gap=0, minimum=0, **style):
         super().__init__(**style)
-        self.values = values
+        self.values = tuple(values) if iter(values) is values else values
         self.colors = colors
         self.gap = gap
         self.minimum = int(minimum)

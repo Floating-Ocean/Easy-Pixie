@@ -243,7 +243,13 @@ class Views:
         return self.frame.apply(view.render(width, height))
 
 
-@lru_cache
+_load_template = lru_cache()(Views.load)
+
+
 def template(path):
     """复用文件模板，修改文件后调用 template.cache_clear() 再次加载"""
-    return Views.load(path)
+    return _load_template(Path(path).absolute())
+
+
+template.cache_clear = _load_template.cache_clear
+template.cache_info = _load_template.cache_info

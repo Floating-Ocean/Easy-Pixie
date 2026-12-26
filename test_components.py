@@ -82,6 +82,15 @@ class TestComponents(unittest.TestCase):
         self.assertEqual(image.height, 20)
         self.assertEqual(image.get_color(5, 10).a, 0)
 
+    def test_bars_iterator(self):
+        """一次性数据源在拉伸复测时仍可用。"""
+        row = inflate("""<Row width="40">
+            <Bars id="v" width="20" height="match_parent" colors="#ff0000 #0000ff"/>
+            <Spacer height="20"/>
+        </Row>""", {"v": iter([(1, 0.5)])})
+        for _ in range(2):
+            self.assertTrue(row.render().get_color(5, 5).r)
+
     def test_bars_snapshot(self):
         """复用测量盒时不读取已变更的数据。"""
         values = [[1, 0]]

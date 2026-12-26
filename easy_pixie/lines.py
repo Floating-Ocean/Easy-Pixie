@@ -160,6 +160,15 @@ class TextBlock(StyledString):
     def __init__(self, text, weight, size, **style):
         super().__init__(content=text, font_weight=weight, font_size=size, **style)
 
+    def _shrink_items(self, separator, budget, minimum):
+        pieces = ["".join(item) if isinstance(item, tuple) else item for item in self.content]
+        while self.font.size > minimum:
+            if all(self.font.layout_bounds(piece).x <= self.max_width for piece in pieces):
+                rows = wrap_items(self.font, pieces, self.max_width, separator)
+                if not budget or len(rows) <= budget:
+                    return
+            self.font.size -= 1
+
     def _layout(self, **style):
         text, size = self.content, self.font.size
         budget = style.pop("max_lines", None)
@@ -170,6 +179,8 @@ class TextBlock(StyledString):
         guide = style.pop("ink_align", None)
         factor = style.pop("factor", 0)
         if isinstance(text, (list, tuple)):
+            if minimum:
+                self._shrink_items(separator, budget, minimum)
             items = wrap_items(self.font, text, self.max_width, separator)
             if budget and len(items) > budget and style.get("ellipsis"):
                 last = items[budget-1].removesuffix("…") + "…"

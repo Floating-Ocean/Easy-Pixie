@@ -43,6 +43,14 @@ class TestText(unittest.TestCase):
                       '<Spacer width="10"/></Row>')
         self.assertEqual([row.measure(w).width for w in (60, 30, 20)], [40, 30, 24])
 
+    def test_weighted_gap(self):
+        """固定组件挤满空间时先收窄间距再分配余宽。"""
+        row = inflate("""<Row gap="20" minGap="4" width="100">
+            <Spacer width="85" height="10"/>
+            <Spacer weight="1" height="match_parent" background="#ff0000"/>
+        </Row>""")
+        self.assertEqual(ink(row.render()), (89, 0, 100, 10))
+
     def test_removed_tags(self):
         """已合并的标签不再注册"""
         for tag in ("Label", "BlockText", "AnchoredLabel", "Panel", "FlexibleRow", "VerticalBar"):
