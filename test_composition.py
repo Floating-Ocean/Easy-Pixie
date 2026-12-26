@@ -134,6 +134,23 @@ class TestComposition(unittest.TestCase):
             label = Text("甲"*9, size=20, line_height=20, weight=1, height=height)
             self.assertEqual(Row(icon, label, width=120).measure().height, 60)
 
+    def test_progress_stretch_reflow(self):
+        """尾图和标签同时拉伸时，按最终宽度测量文字所需高度。"""
+        label = Text("甲"*9, size=20, line_height=20, height="match_parent")
+        tail = Image(pixie.Image(10, 10), height="match_parent")
+        row = ProgressRow(label, tail, fraction=0, colors=["#ff0000"])
+        self.assertEqual(progress(row, width=124).measure().height, 60)
+
+    def test_box_translation(self):
+        """平移测量盒不改变半像素对齐的取整方向。"""
+        dot = Spacer(width=1, height=1, background="#ff0000")
+        box = Stack(dot, width=2, height=2, align="center", vertical_align="center").measure()
+        image = pixie.Image(5, 5)
+        box.draw(image)
+        box.draw(image, 3, 3)
+        self.assertEqual(image.get_color(0, 0).r, 1)
+        self.assertEqual(image.get_color(3, 3).r, 1)
+
     def test_stretched_tail(self):
         """先测量拉伸后的尾图，再为所有行计算统一比例。"""
         icon = Image(pixie.Image(10, 10), height="match_parent", background="#00ff00")

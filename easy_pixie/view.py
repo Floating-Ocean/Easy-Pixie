@@ -186,9 +186,9 @@ class View(ABC):
         dy = style.y + vertical.shift(height-vertical.extra, style.y_fraction)
 
         def draw(image, x, y):
+            x, y = round(x) + round(dx), round(y) + round(dy)
             if (style.background or style.gradient) and width and height:
-                rect = Loc(round(x+dx) + self.margin.left, round(y+dy) + self.margin.top,
-                           width, height)
+                rect = Loc(x + self.margin.left, y + self.margin.top, width, height)
                 radius = min(style.radius, width//2, height//2)
                 if style.gradient:
                     draw_gradient_rect(image, rect, style.gradient,
@@ -199,8 +199,7 @@ class View(ABC):
                         draw_mask_rect(image, rect, color, radius)
                     else:
                         draw_rect(image, paint(color), rect, radius)
-            content.draw(image, round(x + horizontal.origin(content.width) + dx),
-                         round(y + top + dy))
+            content.draw(image, x + round(horizontal.origin(content.width)), y + round(top))
 
         baseline = content.baseline
         if baseline is not None:

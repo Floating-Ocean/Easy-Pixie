@@ -136,34 +136,39 @@ class ProgressRow(Row):
         tail = self._bounded(self.children[-1], inner, self._vertical_axis(None, False).size)
         return tail, max(0, inner-tail.width)
 
-    def _labels(self, width, height, tail_gap):
+    def _labels(self, width, height, tail_gap, *, reflow=False):
         tail = self._bounded(self.children[-1], width, height)
+        needed = tail.height
         space = max(0, width-tail.width-tail_gap)
         positions = []
         dx = 0
         for index, label in enumerate(self.children[:-1]):
             gap = self.gap if index < len(self.children)-2 else 0
-            box = self._bounded(label, max(0, space-dx-gap), height)
+            available = max(0, space-dx-gap)
+            box = self._bounded(label, available, height)
+            if reflow and label.style.height == "match_parent":
+                needed = max(needed, self._bounded(label, available, None).height)
+            needed = max(needed, box.height)
             positions.append((box, dx))
             dx += box.width + gap
         positions.append((tail, dx))
-        return positions
+        return positions, needed
 
     def measure_labels(self, width, track_height, tail_gap):
         """先确定行高和最终尾宽，再由网格分配共享轨道宽度。"""
         inner = self._horizontal_axis(width, True).limit
         vertical = self._vertical_axis(None, False)
-        labels = self._labels(inner, vertical.size, tail_gap)
+        labels, needed = self._labels(inner, vertical.size, tail_gap)
         stretch = {i for i, child in enumerate(self.children)
                    if child.style.height == "match_parent"}
         height = vertical.size
         if stretch and height is None:
             for _ in range(8):
-                needed = max([track_height] + [b.height for b, _ in labels])
+                needed = max(track_height, needed)
                 if height is not None and needed <= height:
                     break
                 height = self._stretch_height(vertical, needed)
-                labels = self._labels(inner, height, tail_gap)
+                labels, needed = self._labels(inner, height, tail_gap, reflow=True)
         natural = max([track_height] + [b.height for i, (b, _) in enumerate(labels)
                                         if i not in stretch])
         if not stretch:
