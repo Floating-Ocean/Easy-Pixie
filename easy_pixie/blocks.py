@@ -130,44 +130,51 @@ class ProgressRow(Row):
         tail = self.children[-1].measure(inner, self._vertical_axis(None, False).size)
         return tail, max(0, inner-tail.width)
 
-    def _labels(self, width, height, tail, track, tail_gap):
-        end = max(0, width-tail.width)
-        space = max(0, end-tail_gap)
+    def _labels(self, width, height, tail_gap):
+        tail = self.children[-1].measure(width, height)
+        space = max(0, width-tail.width-tail_gap)
         positions = []
         dx = 0
         for index, label in enumerate(self.children[:-1]):
             gap = self.gap if index < len(self.children)-2 else 0
-            available = max(0, space-dx-gap)
-            box = label.measure(available, height)
-            positions.append((box, dx, available))
+            box = label.measure(max(0, space-dx-gap), height)
+            positions.append((box, dx))
             dx += box.width + gap
-        positions.append((tail, min(end, max(track.width, dx)+tail_gap), width))
+        positions.append((tail, dx))
         return positions
 
-    def content(self, horizontal, vertical, *, tail=None, track=None, tail_gap=0):
-        if track is None:
-            return super().content(horizontal, vertical)
-        positions = self._labels(horizontal.limit, vertical.size, tail, track, tail_gap)
-        # 轨道与普通标签作为一组对齐，拉伸标签填满整行
+    def measure_labels(self, width, track_height, tail_gap):
+        """先确定行高和最终尾宽，再由网格分配共享轨道宽度。"""
+        inner = self._horizontal_axis(width, True).limit
+        vertical = self._vertical_axis(None, False)
+        labels = self._labels(inner, vertical.size, tail_gap)
         stretch = {i for i, child in enumerate(self.children)
                    if child.style.height == "match_parent"}
-        heights = [box.height for box, _, _ in positions]
-        natural = max([track.height] + [h for i, h in enumerate(heights) if i not in stretch])
-        height = natural
-        if stretch:
-            height = vertical.size
-            if height is None:
-                height = self._stretch_height(vertical, max(natural, *heights))
-
-        def place(i, box, x, available):
-            if i in stretch:
-                if vertical.size is None:
-                    box = self.children[i].measure(available, height)
-                return box, x, 0
-            return box, x, offset
-
+        height = vertical.size
+        if stretch and height is None:
+            for _ in range(8):
+                needed = max([track_height] + [b.height for b, _ in labels])
+                if height is not None and needed <= height:
+                    break
+                height = self._stretch_height(vertical, needed)
+                labels = self._labels(inner, height, tail_gap)
+        natural = max([track_height] + [b.height for i, (b, _) in enumerate(labels)
+                                        if i not in stretch])
+        if not stretch:
+            height = natural
         offset = round((height - natural) * vertical.factor)
-        positions = [place(i, *entry) for i, entry in enumerate(positions)]
+        positions = [(box, x, 0 if i in stretch else offset)
+                     for i, (box, x) in enumerate(labels)]
+        return (positions, height, offset), max(0, inner-labels[-1][0].width)
+
+    def content(self, horizontal, vertical, *, labels=None, track=None, tail_gap=0):
+        if track is None:
+            return super().content(horizontal, vertical)
+        items, height, offset = labels
+        positions = list(items)
+        tail, dx, y = positions[-1]
+        end = max(0, horizontal.limit-tail.width)
+        positions[-1] = (tail, min(end, max(track.width, dx)+tail_gap), y)
         # 虚线放在标签下方，实心渐变覆盖标签底部。
         positions.insert(0 if self.dashed else len(positions), (track, 0, offset))
         return Box.group(horizontal.limit, height, positions)
@@ -189,22 +196,23 @@ class ProgressGrid(_FixedColumns):
             raise ValueError("虚线长度须为正，间距不能为负")
         super().__init__(*children, **style)
 
-    def _measure_tails(self):
-        measured = [row.measure_tail(self.span) for row in self.children]
+    def _measure_labels(self):
+        measured = [row.measure_labels(self.span, self.bar_top+self.bar_height, self.gap)
+                    for row in self.children]
         room = min((space for _, space in measured), default=0)
         scale = min(1, max(0, room-self.gap)/self.range[1])
-        return [tail for tail, _ in measured], scale
+        return [labels for labels, _ in measured], scale
 
     def content(self, horizontal, vertical):
         # 只共享比例尺，行内的实际可用空间和标签排布由行自己决定。
-        tails, scale = self._measure_tails()
-        depth = max(1, (len(tails)+self.columns-1)//self.columns)
+        rows, scale = self._measure_labels()
+        depth = max(1, (len(rows)+self.columns-1)//self.columns)
         cache, positions = {}, []
         y = height = 0
-        for i, (row, tail) in enumerate(zip(self.children, tails)):
+        for i, (row, labels) in enumerate(zip(self.children, rows)):
             if not i % depth:
                 y = 0
-            box = row.measure(self.span, fill_x=True, tail=tail, tail_gap=self.gap,
+            box = row.measure(self.span, fill_x=True, labels=labels, tail_gap=self.gap,
                               track=self._bar(row, scale, cache))
             positions.append((box, (i//depth)*self.step, y))
             y += box.height

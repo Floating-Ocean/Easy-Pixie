@@ -53,10 +53,30 @@ class _Linear(ViewGroup):
         self.justify = justify
         self.round_side = {"nearest": round, "floor": floor}[round_mode]
 
-    def _stretch_child(self, child, box, horizontal, height):
-        if horizontal.limit is not None and (self.equal or child.style.weight):
-            return child.measure(box.width, height, fill_x=True)
-        return child.measure(horizontal.limit, height)
+    def _stretch_boxes(self, boxes, horizontal, height, baseline):
+        weights = [child.style.weight for child in self.children]
+        distribute = horizontal.limit is not None and not self.equal and any(weights)
+        for i, child in enumerate(self.children):
+            if child.style.height != "match_parent" or (distribute and weights[i]):
+                continue
+            box = boxes[i]
+            fill = horizontal.limit is not None and self.equal
+            boxes[i] = child.measure(box.width if fill else horizontal.limit,
+                                     height - box.baseline_shift(baseline), fill_x=fill,
+                                     _baseline=box.baseline if self.align_baseline else None)
+        if distribute:
+            used = sum(box.width for box, weight in zip(boxes, weights) if not weight)
+            room = max(0, horizontal.limit - used - self.gap * (len(boxes)-1))
+            for i, share in enumerate(_shares(room, weights, self.round_side)):
+                if not weights[i]:
+                    continue
+                child, box = self.children[i], boxes[i]
+                if child.style.height == "match_parent":
+                    boxes[i] = child.measure(share, height - box.baseline_shift(baseline),
+                                             fill_x=True, _baseline=box.baseline
+                                             if self.align_baseline else None)
+                elif share != box.width:
+                    boxes[i] = child.measure(share, fill_x=True)
 
     def _boxes(self, horizontal, vertical):
         main = vertical if self.vertical else horizontal
@@ -80,26 +100,40 @@ class _Linear(ViewGroup):
                             else view.measure(share, vertical.size, fill_x=True))
         return boxes
 
-    def content(self, horizontal, vertical):
-        boxes = self._boxes(horizontal, vertical._replace(size=None)
-                            if self.align_baseline else vertical)
-        lengths = [b.height if self.vertical else b.width for b in boxes]
-        length, offset, gap = self._spacing(lengths, vertical if self.vertical else horizontal)
+    def _cross_size(self, boxes, vertical):
+        if self.vertical:
+            return max((b.width for b in boxes), default=0), None
         baseline = None
         if self.align_baseline:
             baseline = max((b.baseline for b in boxes if b.baseline is not None), default=None)
-        size = max((b.width if self.vertical else b.height for b in boxes), default=0)
-        if baseline is not None:
+        if baseline is None:
+            size = max((b.height for b in boxes), default=0)
+        else:
             size = max(b.height + b.baseline_shift(baseline) + b.extra_descent for b in boxes)
-        if not self.vertical:
-            size = self._stretch_height(vertical, size)
+        return self._stretch_height(vertical, size), baseline
+
+    def _measure_children(self, horizontal, vertical):
+        boxes = self._boxes(horizontal, vertical._replace(size=None)
+                            if self.align_baseline else vertical)
+        size, baseline = self._cross_size(boxes, vertical)
+        if not self.vertical and (self.align_baseline or vertical.size is None) and any(
+                child.style.height == "match_parent" for child in self.children):
+            # 图片变宽可能使相邻文字增加行数，限制自定义组件相互依赖时的复测次数。
+            for _ in range(8):
+                height = size if vertical.size is None else vertical.size
+                self._stretch_boxes(boxes, horizontal, height, baseline)
+                needed, guide = self._cross_size(boxes, vertical)
+                if vertical.size is not None or (needed <= size and guide == baseline):
+                    break
+                size, baseline = max(size, needed), guide
+        return boxes, size, baseline
+
+    def content(self, horizontal, vertical):
+        boxes, size, baseline = self._measure_children(horizontal, vertical)
+        lengths = [b.height if self.vertical else b.width for b in boxes]
+        length, offset, gap = self._spacing(lengths, vertical if self.vertical else horizontal)
         positions = []
         for i, box in enumerate(boxes):
-            if not self.vertical and self.children[i].style.height == "match_parent":
-                if self.align_baseline or vertical.size is None:
-                    height = size if vertical.size is None else vertical.size
-                    height -= box.baseline_shift(baseline)
-                    box = self._stretch_child(self.children[i], box, horizontal, height)
             if self.vertical:
                 side = self.round_side((size - box.width) * horizontal.factor)
                 positions.append((box, side, round(offset)))

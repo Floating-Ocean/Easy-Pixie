@@ -157,15 +157,16 @@ class View(ABC):
 
     def measure(self, width=None, height=None, *, fill_x=False, fill_y=False, **options):
         """测量含外边距的盒子。额外参数只传给此轮的 content，不写入组件。"""
+        guide = options.pop("_baseline", None)
         horizontal = self._horizontal_axis(width, fill_x)
         vertical = self._vertical_axis(height, fill_y)
         if horizontal.limit == 0 or vertical.limit == 0:
             content = Box(0, 0, lambda *_: None)
         else:
             content = self.content(horizontal, vertical, **options)
-        return self._place(content, horizontal, vertical)
+        return self._place(content, horizontal, vertical, guide)
 
-    def _place(self, content, horizontal, vertical):
+    def _place(self, content, horizontal, vertical, guide):
         """统一安放内容和背景，并将基线换算到外盒坐标。"""
         style = self.style
         width = horizontal.extra + (content.width if horizontal.size is None else horizontal.size)
@@ -178,6 +179,9 @@ class View(ABC):
             descent = max(0, descent - below)
         height = (content.height if vertical.size is None else vertical.size) + vertical.extra
 
+        top = vertical.origin(content.height)
+        if guide is not None and content.baseline is not None:
+            top = guide - content.baseline
         dx = style.x + horizontal.shift(width-horizontal.extra, style.x_fraction)
         dy = style.y + vertical.shift(height-vertical.extra, style.y_fraction)
 
@@ -196,11 +200,11 @@ class View(ABC):
                     else:
                         draw_rect(image, paint(color), rect, radius)
             content.draw(image, round(x + horizontal.origin(content.width) + dx),
-                         round(y + vertical.origin(content.height) + dy))
+                         round(y + top + dy))
 
         baseline = content.baseline
         if baseline is not None:
-            baseline += round(vertical.origin(content.height) + dy)
+            baseline += round(top)
         return Box(width + horizontal.outer, height + vertical.outer, draw, baseline, descent)
 
     @abstractmethod

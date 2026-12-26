@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pixie
 
 from easy_pixie import (
-    Axis, Box, FontFamily, ProgressGrid, ProgressRow, Row, Spacer, Stack, StyledString,
+    Axis, Box, FontFamily, Image, ProgressGrid, ProgressRow, Row, Spacer, Stack, StyledString,
     Text, UniformGrid,
     ViewGroup, inflate, measure_text_groups,
 )
@@ -98,6 +98,30 @@ class TestComposition(unittest.TestCase):
             self.assertEqual(image.get_color(x+44, y).r, 1)
             self.assertEqual(image.get_color(x+47, y).r, 0)
             self.assertEqual(image.get_color(x+50, y).b, 1)
+
+    def test_stretched_image_width(self):
+        """等比拉伸后按最终宽度排布后续项、分配权重。"""
+        icon = Image(pixie.Image(10, 10), height="match_parent")
+        label = Spacer(width=5, height=40, background="#ff0000")
+        self.assertEqual(Row(icon, label).measure().width, 45)
+        image = Row(icon, Spacer(weight=1), label, width=80).render()
+        self.assertEqual(image.get_color(75, 0).r, 1)
+        self.assertEqual(Row(icon, label).render().get_color(40, 0).r, 1)
+
+    def test_stretched_image_reflow(self):
+        """图片变宽使权重文字多换一行时，行高也随之增长。"""
+        icon = Image(pixie.Image(10, 10), height="match_parent")
+        label = Text("甲"*9, size=20, line_height=20, weight=1)
+        self.assertEqual(Row(icon, label, width=120).measure().height, 60)
+
+    def test_stretched_tail(self):
+        """先测量拉伸后的尾图，再为所有行计算统一比例。"""
+        icon = Image(pixie.Image(10, 10), height="match_parent", background="#00ff00")
+        row = ProgressRow(Spacer(height=40), icon, fraction=1, colors=["#ff0000"])
+        other = ProgressRow(Spacer(width=10), fraction=1, colors=["#ff0000"])
+        image = progress(row, other).render()
+        self.assertEqual(image.get_color(30, 0).g, 1)
+        self.assertEqual(image.get_color(35, 45).a, 0)
 
     def test_progress_stretch_width(self):
         """标签和尾部拉伸后仍按首次分配的空间计算百分比。"""

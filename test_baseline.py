@@ -13,6 +13,31 @@ from easy_pixie.view import font_baseline
 class BaselineTests(unittest.TestCase):
     """以实际绘制坐标验证首行对齐"""
 
+    def test_draw_offset(self):
+        """绘制偏移不参与相邻文字的基线计算。"""
+        row = inflate("""<Row verticalAlign="baseline">
+            <Text y="10">A</Text><Text>A</Text>
+        </Row>""")
+        with patch.object(Line, "draw", autospec=True) as draw:
+            row.render()
+        first, second = draw.call_args_list
+        self.assertEqual(first.args[3] - second.args[3], 10)
+
+    def test_bottom_stretch(self):
+        """基线约束作用于内容，拉伸背景不越过行框。"""
+        row = inflate("""<Row height="60" verticalAlign="baseline">
+            <Text height="match_parent" verticalAlign="bottom" lineHeight="20"
+                  background="#ff0000">A</Text>
+            <Text lineHeight="20">A</Text>
+        </Row>""")
+        image = pixie.Image(100, 100)
+        with patch.object(Line, "draw", autospec=True) as draw:
+            row.measure().draw(image, 0, 40)
+        first, second = draw.call_args_list
+        self.assertEqual(first.args[3], second.args[3])
+        self.assertFalse(image.get_color(1, 39).a)
+        self.assertTrue(image.get_color(1, 99).a)
+
     def test_mixed_labels(self):
         """基线包含边距和字形顶部偏移，不改变折行间距"""
         row = inflate('''<Row verticalAlign="baseline" padding="5">
