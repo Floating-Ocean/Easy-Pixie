@@ -62,32 +62,36 @@ class _Linear(ViewGroup):
         return max(0, space - used - gap * gaps)
 
     def _stretch_boxes(self, boxes, horizontal, height, baseline):
+        def stretch(child, box, width, fill):
+            target = height - box.baseline_shift(baseline)
+            if child.style.height != "match_parent" or (
+                    target == box.height and not box.extra_descent):
+                return box
+            return child.measure(width, target, fill_x=fill,
+                                 _baseline=box.baseline if self.align_baseline else None)
+
         weights = [child.style.weight for child in self.children]
         distribute = horizontal.limit is not None and not self.equal and any(weights)
         for i, child in enumerate(self.children):
             if child.style.height != "match_parent" or (distribute and weights[i]):
                 continue
             box = boxes[i]
-            fill = horizontal.limit is not None and self.equal
-            boxes[i] = child.measure(box.width if fill else horizontal.limit,
-                                     height - box.baseline_shift(baseline), fill_x=fill,
-                                     _baseline=box.baseline if self.align_baseline else None)
+            if horizontal.limit is not None and self.equal:
+                boxes[i] = stretch(child, box, box.width, True)
+            else:
+                boxes[i] = stretch(child, box, horizontal.limit, False)
         needed = 0
         if distribute:
             used = sum(box.width for box, weight in zip(boxes, weights) if not weight)
-            room = self._remaining(horizontal.limit, used)
-            for i, share in enumerate(_shares(room, weights, self.round_side)):
+            shares = _shares(self._remaining(horizontal.limit, used), weights, self.round_side)
+            for i, share in enumerate(shares):
                 if not weights[i]:
                     continue
                 child, box = self.children[i], boxes[i]
                 if share != box.width:
                     box = child.measure(share, fill_x=True)
                     needed = max(needed, box.height + box.baseline_shift(baseline))
-                if child.style.height == "match_parent":
-                    box = child.measure(share, height - box.baseline_shift(baseline),
-                                        fill_x=True, _baseline=box.baseline
-                                        if self.align_baseline else None)
-                boxes[i] = box
+                boxes[i] = stretch(child, box, share, True)
         return needed
 
     def _boxes(self, horizontal, vertical):
@@ -166,7 +170,8 @@ class _Linear(ViewGroup):
         length = sum(lengths) + gap*gaps
         minimum = self.style.min_height - main.extra if self.vertical else 0
         extra = max(0, (main.size if main.size is not None else minimum) - length)
-        offset = {"start": 0, "center": extra/2, "end": extra, "space_between": 0}[self.justify]
+        offsets = {"start": 0, "center": self.round_side(extra/2), "end": extra, "space_between": 0}
+        offset = offsets[self.justify]
         if gaps and self.justify == "space_between":
             gap += extra/gaps
         return length + extra, offset, gap

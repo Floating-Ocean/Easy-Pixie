@@ -141,6 +141,27 @@ class TestComposition(unittest.TestCase):
         row = ProgressRow(label, tail, fraction=0, colors=["#ff0000"])
         self.assertEqual(progress(row, width=124).measure().height, 60)
 
+    def test_center_spacing(self):
+        """中心起点只取整一次，子项之间没有空隙或覆盖。"""
+        for tag in ("Row", "Column"):
+            image = inflate(f"""<{tag} width="5" height="5" justify="center">
+                <Spacer width="1" height="1" background="#ff0000"/>
+                <Spacer width="1" height="1" background="#0000ff"/>
+            </{tag}>""").render()
+            first, second = ((2, 0), (3, 0)) if tag == "Row" else ((0, 2), (0, 3))
+            self.assertTrue(image.get_color(*first).r)
+            self.assertTrue(image.get_color(*second).b)
+
+    def test_nested_baseline_cost(self):
+        """同高嵌套基线行不会逐层重复测量整棵子树。"""
+        leaf = Spacer(width=1, height=1)
+        row = leaf
+        for _ in range(10):
+            row = Row(row, height="match_parent", vertical_align="baseline")
+        with patch.object(leaf, "measure", wraps=leaf.measure) as measure:
+            self.assertEqual(row.measure().height, 1)
+            self.assertLessEqual(measure.call_count, 10)
+
     def test_box_translation(self):
         """平移测量盒不改变半像素对齐的取整方向。"""
         dot = Spacer(width=1, height=1, background="#ff0000")
